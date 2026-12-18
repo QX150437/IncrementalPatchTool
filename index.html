@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<title>GitHub 增量补丁工具 (基础版)</title>
+<script src="https://cdn.jsdelivr.net/npm/acorn@8.14.0/dist/acorn.min.js" defer></script>
+<style>
+  :root { color-scheme: dark; --bg:#0d1017; --card:#161b26; --card2:#1c2230; --bd:#2b3347; --txt:#e2e8f0; --muted:#94a3b8; --acc:#6366f1; --ok:#10b981; --warn:#f59e0b; --err:#ef4444; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:12px; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif; background:var(--bg); color:var(--txt); font-size:14px; }
+  .wrap { max-width:860px; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:9px; }
+  .title { font-size:15.5px; font-weight:700; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+  .meta { font-size:11.5px; color:var(--muted); font-family:ui-monospace,monospace; word-break:break-all; line-height:1.5; }
+  input[type='text'], input[type='password'] { width:100%; border-radius:9px; border:1px solid var(--bd); background:#0a0c12; color:var(--txt); padding:8px 10px; font-size:13px; }
+  textarea { width:100%; min-height:150px; border-radius:10px; border:1px solid var(--bd); background:#0a0c12; color:var(--txt); padding:10px; font-family:ui-monospace,monospace; font-size:12.5px; line-height:1.45; resize:vertical; }
+  .cfg-grid { display:grid; grid-template-columns:1fr 120px; gap:8px; }
+  @media (max-width:520px) { .cfg-grid { grid-template-columns:1fr; } }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .row > .grow { flex:1; min-width:140px; }
+  .btns { display:flex; gap:7px; flex-wrap:wrap; align-items:center; }
+  button { padding:8px 12px; border-radius:9px; border:1px solid var(--bd); background:#22293b; color:var(--txt); font-size:12.5px; font-weight:600; cursor:pointer; }
+  button.sm { padding:5px 9px; font-size:11.5px; border-radius:7px; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.ok { background:var(--ok); border-color:var(--ok); color:#052e16; }
+  button.warn { background:rgba(245,158,11,0.16); border-color:var(--warn); color:#fcd34d; }
+  button.danger { background:rgba(239,68,68,0.16); border-color:var(--err); color:#fca5a5; }
+  button:disabled { opacity:0.42; cursor:not-allowed; }
+  .msg { position:fixed; top:12px; left:50%; transform:translateX(-50%); width:min(760px,calc(100vw - 24px)); z-index:200; padding:10px 14px; border-radius:10px; font-size:13px; display:none; line-height:1.45; box-shadow:0 12px 32px rgba(0,0,0,0.58); cursor:pointer; }
+  .msg.show { display:block; }
+  .msg.ok { background:rgba(10,38,28,0.95); border:1px solid var(--ok); color:#6ee7b7; }
+  .msg.err { background:rgba(46,16,20,0.95); border:1px solid var(--err); color:#fca5a5; }
+  .summary-bar { padding:9px 11px; border-radius:9px; background:#0f1420; border:1px solid var(--bd); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:12.5px; }
+  .summary-bar.ready { border-color:rgba(16,185,129,0.5); background:rgba(16,185,129,0.07); }
+  .summary-bar.has-err { border-color:rgba(239,68,68,0.55); background:rgba(239,68,68,0.08); }
+  .stack-item { border:1px solid var(--bd); border-radius:10px; padding:9px 11px; background:var(--card2); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .stack-item.has-err { border-color:rgba(239,68,68,0.65); background:rgba(239,68,68,0.08); }
+  .stack-main { display:flex; flex-direction:column; gap:4px; min-width:0; flex:1; }
+  .stack-file { font-family:ui-monospace,monospace; font-size:12.5px; font-weight:700; word-break:break-all; }
+  .stack-sub { font-size:11.5px; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .badge { padding:2px 8px; border-radius:99px; font-size:11px; font-weight:700; display:inline-block; }
+  .badge.ok { background:rgba(16,185,129,0.2); color:#34d399; }
+  .badge.err { background:rgba(239,68,68,0.2); color:#f87171; }
+  .badge.info { background:rgba(99,102,241,0.22); color:#a5b4fc; }
+  .badge.muted { background:#273046; color:#94a3b8; }
+  .empty { text-align:center; color:var(--muted); padding:18px 10px; font-size:13px; }
+  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,0.72); display:none; align-items:center; justify-content:center; padding:12px; z-index:99; }
+  .modal-bg.show { display:flex; }
+  .modal { width:100%; max-width:840px; max-height:90vh; background:var(--card); border:1px solid var(--bd); border-radius:14px; display:flex; flex-direction:column; overflow:hidden; }
+  .modal-head { padding:11px 14px; background:var(--card2); border-bottom:1px solid var(--bd); display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .modal-body { padding:12px; overflow:auto; display:flex; flex-direction:column; gap:10px; }
+  pre.code-view { margin:0; padding:10px; background:#090b10; border:1px solid var(--bd); border-radius:9px; font-family:ui-monospace,monospace; font-size:12px; line-height:1.45; overflow:auto; max-height:60vh; white-space:pre-wrap; word-break:break-all; color:#e2e8f0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="title">
+      <span>GitHub 增量补丁工具 (v1.0)</span>
+      <div class="btns">
+        <button type="button" id="btn-merge-main" class="ok sm">发布正式版 (dev &rarr; main)</button>
+      </div>
+    </div>
+    <div class="cfg-grid">
+      <input type="text" id="cfg-repo" placeholder="GitHub 仓库 (例: owner/repo)" />
+      <input type="text" id="cfg-branch" placeholder="分支 (默认 dev)" />
+    </div>
+    <div class="row">
+      <input type="password" id="cfg-token" class="grow" placeholder="GitHub Token (需 Contents 读写权限)" />
+      <button type="button" id="btn-toggle-token" class="sm">显示</button>
+      <button type="button" id="btn-connect" class="primary sm">连接 / 刷新</button>
+      <button type="button" id="btn-create-dev" class="warn sm" style="display:none;">从 main 创建 dev</button>
+    </div>
+    <div class="meta" id="conn-status">状态：请填写仓库、分支和 Token 后点击「连接 / 刷新」</div>
+  </div>
+
+  <div id="msg-box" class="msg"></div>
+
+  <div class="card">
+    <div class="title"><span>1. 导入 AI 输出的补丁</span></div>
+    <textarea id="patch-input" placeholder="粘贴补丁内容（支持 FILE:/CREATE:/REWRITE:/DELETE:）..."></textarea>
+    <div class="btns">
+      <button type="button" id="btn-paste">剪贴板粘贴</button>
+      <button type="button" id="btn-clear-input">清空输入</button>
+      <button type="button" id="btn-import" class="primary">+ 校验并导入队列</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="title"><span>2. 待提交汇总</span></div>
+    <div id="stg-summary" class="summary-bar">队列为空</div>
+    <div class="row">
+      <input type="text" id="commit-msg" class="grow" placeholder="Commit 说明（可选，默认自动生成）" />
+    </div>
+    <div class="btns">
+      <button type="button" id="btn-commit" class="ok" disabled>原子提交到 GitHub</button>
+      <button type="button" id="btn-recheck">从远端重新校验</button>
+      <button type="button" id="btn-clear-queue" class="danger">清空队列</button>
+    </div>
+    <div id="stg-list" style="display:flex;flex-direction:column;gap:7px;"></div>
+  </div>
+</div>
+
+<div id="file-modal" class="modal-bg">
+  <div class="modal">
+    <div class="modal-head">
+      <strong id="file-modal-title">预览</strong>
+      <div class="btns">
+        <button type="button" class="sm primary" id="btn-mode-diff">对比预览</button>
+        <button type="button" class="sm" id="btn-mode-after">改后全文</button>
+        <button type="button" class="sm" id="btn-file-close">关闭</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <pre id="file-modal-content" class="code-view"></pre>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const BACKTICK = String.fromCharCode(96);
+  const BACKSLASH = String.fromCharCode(92);
+
+  const cfgRepo = document.getElementById('cfg-repo');
+  const cfgBranch = document.getElementById('cfg-branch');
+  const cfgToken = document.getElementById('cfg-token');
+  const connStatus = document.getElementById('conn-status');
+  const btnCreateDev = document.getElementById('btn-create-dev');
+  const msgBox = document.getElementById('msg-box');
+  const patchInput = document.getElementById('patch-input');
+  const stgSummary = document.getElementById('stg-summary');
+  const stgList = document.getElementById('stg-list');
+  const commitMsgInput = document.getElementById('commit-msg');
+  const btnCommit = document.getElementById('btn-commit');
+  const fileModal = document.getElementById('file-modal');
+  const fileModalContent = document.getElementById('file-modal-content');
+
+  // 恢复保存的配置
+  cfgRepo.value = localStorage.getItem('ghp_repo') || '';
+  cfgBranch.value = localStorage.getItem('ghp_branch') || 'dev';
+  cfgToken.value = localStorage.getItem('ghp_token') || '';
+  patchInput.value = localStorage.getItem('ghp_draft_patch') || '';
+
+  cfgRepo.addEventListener('input', () => localStorage.setItem('ghp_repo', cfgRepo.value));
+  cfgBranch.addEventListener('input', () => localStorage.setItem('ghp_branch', cfgBranch.value));
+  cfgToken.addEventListener('input', () => localStorage.setItem('ghp_token', cfgToken.value));
+  patchInput.addEventListener('input', () => localStorage.setItem('ghp_draft_patch', patchInput.value));
+
+  let msgTimer = null;
+  function showMsg(ok, text) {
+    if (msgTimer) clearTimeout(msgTimer);
+    msgBox.className = 'msg show ' + (ok ? 'ok' : 'err');
+    msgBox.textContent = text;
+    msgTimer = setTimeout(() => msgBox.classList.remove('show'), ok ? 3800 : 6500);
+  }
+  msgBox.onclick = () => msgBox.classList.remove('show');
+
+  function esc(s) {
+    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function normalizeLF(t) {
+    return String(t || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  }
+  function stripBackticks(s) {
+    let out = String(s || '').trim();
+    if (out.length >= 2 && out.startsWith(BACKTICK) && out.endsWith(BACKTICK)) out = out.slice(1, -1).trim();
+    return out;
+  }
+  function resolveSafePath(relPath) {
+    const clean = stripBackticks(relPath).split(BACKSLASH).join('/').replace(/^\/+/, '');
+    if (!clean) throw new Error('文件路径为空');
+    const parts = clean.split('/').filter(Boolean);
+    if (parts.some((p) => p === '..' || p === '.')) throw new Error('非法路径: ' + clean);
+    return parts.join('/');
+  }
+  function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  function base64ToUtf8(b64) {
+    const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  // ---------- 队列本地存储 ----------
+  function queueKey() {
+    return 'ghp_queue_' + (cfgRepo.value.trim() || 'default').toLowerCase();
+  }
+  function loadQueue() {
+    try { return JSON.parse(localStorage.getItem(queueKey()) || '[]'); } catch { return []; }
+  }
+  function saveQueue(items) {
+    localStorage.setItem(queueKey(), JSON.stringify(items));
+  }
+
+  // ---------- GitHub API ----------
+  const gh = {
+    connected: false,
+    owner: '',
+    repo: '',
+    branch: 'dev',
+    headCommitSha: '',
+    baseTreeSha: '',
+    treeMap: new Map(),
+    blobCache: new Map(),
+  };
+
+  function getCfg() {
+    const raw = cfgRepo.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+    const parts = raw.split('/').filter(Boolean);
+    const branch = cfgBranch.value.trim() || 'dev';
+    const token = cfgToken.value.trim();
+    if (parts.length !== 2) throw new Error('仓库格式必须为 owner/repo');
+    if (!token) throw new Error('请填写 GitHub Token');
+    return { owner: parts[0], repo: parts[1], branch, token };
+  }
+
+  async function ghFetch(path, opts = {}) {
+    const { token } = getCfg();
+    const headers = Object.assign({
+      'Authorization': 'Bearer ' + token,
+      'Accept': 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+    }, opts.headers || {});
+    if (opts.body && typeof opts.body !== 'string') headers['Content-Type'] = 'application/json';
+    const resp = await fetch('https://api.github.com' + path, {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
+    });
+    const txt = await resp.text();
+    let data = {};
+    try { data = txt ? JSON.parse(txt) : {}; } catch { data = { message: txt }; }
+    if (!resp.ok) {
+      const err = new Error(data.message || ('HTTP ' + resp.status));
+      err.status = resp.status;
+      throw err;
+    }
+    return data;
+  }
+
+  async function syncRemote() {
+    const { owner, repo, branch } = getCfg();
+    gh.owner = owner; gh.repo = repo; gh.branch = branch;
+    btnCreateDev.style.display = 'none';
+    try {
+      const ref = await ghFetch(`/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
+      gh.headCommitSha = ref.object.sha;
+      const commit = await ghFetch(`/repos/${owner}/${repo}/git/commits/${gh.headCommitSha}`);
+      gh.baseTreeSha = commit.tree.sha;
+      const tree = await ghFetch(`/repos/${owner}/${repo}/git/trees/${gh.baseTreeSha}?recursive=1`);
+      gh.treeMap.clear();
+      (tree.tree || []).forEach((it) => { if (it.type === 'blob') gh.treeMap.set(it.path, it); });
+      gh.connected = true;
+      connStatus.textContent = `已连接：${owner}/${repo} [${branch}] · ${gh.headCommitSha.slice(0, 7)} · ${gh.treeMap.size} 个文件`;
+    } catch (e) {
+      gh.connected = false;
+      if (e.status === 404 && branch === 'dev') {
+        btnCreateDev.style.display = 'inline-block';
+        connStatus.textContent = '分支 [dev] 不存在，请点击右侧「从 main 创建 dev」';
+      } else {
+        connStatus.textContent = '连接失败：' + e.message;
+      }
+      throw e;
+    }
+  }
+
+  async function preloadFiles(units) {
+    if (!gh.connected) await syncRemote();
+    const files = new Set(units.map((u) => u.file));
+    const tasks = [];
+    for (const rel of files) {
+      const node = gh.treeMap.get(rel);
+      if (node && !gh.blobCache.has(node.sha)) {
+        tasks.push(
+          ghFetch(`/repos/${gh.owner}/${gh.repo}/git/blobs/${node.sha}`).then((b) => {
+            gh.blobCache.set(node.sha, base64ToUtf8(b.content || ''));
+          })
+        );
+      }
+    }
+    if (tasks.length) await Promise.all(tasks);
+  }
+
+  // ---------- 补丁解析 ----------
+  function isDirective(line) {
+    return /^(?:FILE|CREATE|REWRITE|DELETE|修改文件|新建文件|覆盖文件|删除文件)\s*[:：]/i.test(line);
+  }
+  function parsePatchToUnits(rawText) {
+    const lines = normalizeLF(rawText).split('\n');
+    const units = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i].trim();
+      const fm = line.match(/^(?:FILE|修改文件)\s*[:：]\s*(.+)$/i);
+      if (fm) {
+        const rel = resolveSafePath(fm[1]);
+        let count = 0;
+        i++;
+        while (i < lines.length) {
+          const cur = lines[i].trim();
+          if (isDirective(cur)) break;
+          if (cur === '<<<<<<< SEARCH') {
+            i++;
+            const sLines = [];
+            while (i < lines.length && lines[i].trim() !== '=======') { sLines.push(lines[i]); i++; }
+            if (i >= lines.length) throw new Error(rel + ' 缺少 =======');
+            i++;
+            const rLines = [];
+            while (i < lines.length && lines[i].trim() !== '>>>>>>> REPLACE') { rLines.push(lines[i]); i++; }
+            if (i >= lines.length) throw new Error(rel + ' 缺少 >>>>>>> REPLACE');
+            units.push({ id: Math.random().toString(36).slice(2, 10), action: 'modify', file: rel, search: sLines.join('\n'), replace: rLines.join('\n') });
+            count++;
+          }
+          i++;
+        }
+        if (count === 0) throw new Error(rel + ' 未找到有效 SEARCH 块');
+        continue;
+      }
+      const cm = line.match(/^(?:CREATE|REWRITE|新建文件|覆盖文件)\s*[:：]\s*(.+)$/i);
+      if (cm) {
+        const rel = resolveSafePath(cm[1]);
+        const isRewrite = /^(?:REWRITE|覆盖文件)/i.test(line);
+        i++;
+        while (i < lines.length && lines[i].trim() !== '<<<<<<< CONTENT') {
+          if (isDirective(lines[i].trim())) break;
+          i++;
+        }
+        if (i >= lines.length || lines[i].trim() !== '<<<<<<< CONTENT') throw new Error(rel + ' 缺少 <<<<<<< CONTENT');
+        i++;
+        const cLines = [];
+        while (i < lines.length && lines[i].trim() !== '>>>>>>> END') { cLines.push(lines[i]); i++; }
+        if (i >= lines.length) throw new Error(rel + ' 缺少 >>>>>>> END');
+        units.push({ id: Math.random().toString(36).slice(2, 10), action: 'create', isRewrite, file: rel, content: cLines.join('\n') });
+        i++;
+        continue;
+      }
+      const dm = line.match(/^(?:DELETE|删除文件)\s*[:：]\s*(.+)$/i);
+      if (dm) {
+        const rel = resolveSafePath(dm[1]);
+        units.push({ id: Math.random().toString(36).slice(2, 10), action: 'delete', file: rel });
+        i++;
+        continue;
+      }
+      i++;
+    }
+    if (!units.length) throw new Error('未识别到有效补丁指令（FILE:/CREATE:/REWRITE:/DELETE:）');
+    return units;
+  }
+
+  // ---------- 匹配与语法校验 ----------
+  function findBlockPositions(text, search) {
+    const posList = [];
+    if (!search) return posList;
+    let p = text.indexOf(search);
+    while (p !== -1) {
+      posList.push({ start: p, end: p + search.length });
+      p = text.indexOf(search, p + 1);
+    }
+    if (posList.length) return posList;
+
+    const tLines = text.split('\n');
+    const sLines = search.split('\n');
+    if (sLines.length > tLines.length) return [];
+    const trimR = (s) => s.replace(/[ \t]+$/, '');
+    const offsets = [];
+    let off = 0;
+    for (let k = 0; k < tLines.length; k++) { offsets.push(off); off += tLines[k].length + 1; }
+    for (let r = 0; r <= tLines.length - sLines.length; r++) {
+      let ok = true;
+      for (let c = 0; c < sLines.length; c++) {
+        if (trimR(tLines[r + c]) !== trimR(sLines[c])) { ok = false; break; }
+      }
+      if (ok) {
+        const last = r + sLines.length - 1;
+        posList.push({ start: offsets[r], end: offsets[last] + tLines[last].length });
+      }
+    }
+    return posList;
+  }
+
+  function validateSyntax(rel, content) {
+    const lower = rel.toLowerCase();
+    if (lower.endsWith('.json')) {
+      try { JSON.parse(content); } catch (e) { return 'JSON 语法错误: ' + e.message; }
+    } else if ((lower.endsWith('.js') || lower.endsWith('.mjs')) && window.acorn) {
+      try { window.acorn.parse(content, { ecmaVersion: 'latest', sourceType: 'module' }); }
+      catch (e) { return 'JS 语法错误: ' + e.message; }
+    }
+    return '';
+  }
+
+  function simulateQueue(units) {
+    const vMap = new Map();
+    let errorCount = 0;
+
+    const getVirtual = (rel) => {
+      if (vMap.has(rel)) return vMap.get(rel);
+      const node = gh.treeMap.get(rel);
+      const existedDisk = Boolean(node);
+      const rawDisk = existedDisk ? (gh.blobCache.get(node.sha) || '') : '';
+      const lfDisk = existedDisk ? normalizeLF(rawDisk) : '';
+      const st = {
+        file: rel, existedDisk, rawDisk, lfDisk,
+        existedNow: existedDisk, lfNow: lfDisk,
+        blockCount: 0, hasError: false, errorText: '',
+      };
+      vMap.set(rel, st);
+      return st;
+    };
+
+    for (const u of units) {
+      const st = getVirtual(u.file);
+      st.blockCount++;
+      if (u.action === 'create') {
+        if (!u.isRewrite && st.existedNow) {
+          errorCount++; st.hasError = true; st.errorText = '文件已存在，请改用 REWRITE:';
+        } else {
+          const raw = String(u.content || '');
+          st.existedNow = true;
+          st.lfNow = normalizeLF(raw) + (raw.endsWith('\n') ? '' : '\n');
+        }
+      } else if (u.action === 'delete') {
+        if (!st.existedNow) {
+          errorCount++; st.hasError = true; st.errorText = '文件不存在，无法删除';
+        } else {
+          st.existedNow = false; st.lfNow = '';
+        }
+      } else {
+        if (!st.existedNow) {
+          errorCount++; st.hasError = true; st.errorText = '目标文件不存在';
+        } else {
+          const hits = findBlockPositions(st.lfNow, u.search);
+          if (hits.length === 0) {
+            errorCount++; st.hasError = true; st.errorText = '未找到匹配的 SEARCH 内容';
+          } else if (hits.length > 1) {
+            errorCount++; st.hasError = true; st.errorText = '匹配到 ' + hits.length + ' 处相同代码，请补充上下文';
+          } else {
+            st.lfNow = st.lfNow.slice(0, hits[0].start) + u.replace + st.lfNow.slice(hits[0].end);
+          }
+        }
+      }
+    }
+
+    const fileSummaries = [];
+    for (const st of vMap.values()) {
+      if (!st.hasError && st.existedNow && (st.lfNow !== st.lfDisk || !st.existedDisk)) {
+        const synErr = validateSyntax(st.file, st.lfNow);
+        if (synErr) { errorCount++; st.hasError = true; st.errorText = synErr; }
+      }
+      let action = 'modify';
+      if (!st.existedDisk && st.existedNow) action = 'create';
+      else if (st.existedDisk && !st.existedNow) action = 'delete';
+      fileSummaries.push({
+        file: st.file, action,
+        existedBefore: st.existedDisk, rawBefore: st.lfDisk,
+        existedAfter: st.existedNow, rawAfter: st.existedNow ? st.lfNow : '',
+        blockCount: st.blockCount, hasError: st.hasError, errorText: st.errorText,
+      });
+    }
+
+    return { totalCount: units.length, fileCount: fileSummaries.length, errorCount, canCommit: units.length > 0 && errorCount === 0, fileSummaries };
+  }
+
+  let currentSim = { totalCount: 0, fileCount: 0, errorCount: 0, canCommit: false, fileSummaries: [] };
+  let previewData = { diff: '', after: '' };
+
+  function renderQueue() {
+    const units = loadQueue();
+    currentSim = simulateQueue(units);
+    btnCommit.disabled = !currentSim.canCommit || !gh.connected;
+    if (currentSim.totalCount === 0) {
+      stgSummary.className = 'summary-bar';
+      stgSummary.textContent = '队列为空，请在上方导入补丁';
+      stgList.innerHTML = '<div class="empty">暂无待提交文件</div>';
+      return;
+    }
+    stgSummary.className = 'summary-bar ' + (currentSim.errorCount ? 'has-err' : 'ready');
+    stgSummary.innerHTML = `<div>待提交 <strong>${currentSim.fileCount}</strong> 个文件（${currentSim.totalCount} 块）</div>` +
+      `<div>${currentSim.errorCount ? '<span class="badge err">' + currentSim.errorCount + ' 处冲突</span>' : '<span class="badge ok">校验通过</span>'}</div>`;
+
+    stgList.innerHTML = currentSim.fileSummaries.map((f) => {
+      const actBadge = f.action === 'create' ? '<span class="badge info">新建</span>' : (f.action === 'delete' ? '<span class="badge err">删除</span>' : '<span class="badge ok">修改</span>');
+      const errBadge = f.hasError ? `<span class="badge err">${esc(f.errorText)}</span>` : '';
+      return `<div class="stack-item${f.hasError ? ' has-err' : ''}">
+        <div class="stack-main">
+          <div class="stack-file">${esc(f.file)}</div>
+          <div class="stack-sub">${actBadge}<span class="badge muted">${f.blockCount} 块</span>${errBadge}</div>
+        </div>
+        <div class="btns">
+          <button type="button" class="sm" data-act="preview" data-file="${esc(f.file)}">预览</button>
+          <button type="button" class="sm danger" data-act="del" data-file="${esc(f.file)}">移除</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  // ---------- 事件绑定 ----------
+  document.getElementById('btn-toggle-token').onclick = function() {
+    cfgToken.type = cfgToken.type === 'password' ? 'text' : 'password';
+    this.textContent = cfgToken.type === 'password' ? '显示' : '隐藏';
+  };
+
+  document.getElementById('btn-connect').onclick = async () => {
+    try {
+      await syncRemote();
+      await preloadFiles(loadQueue());
+      renderQueue();
+      showMsg(true, `已连接 ${gh.owner}/${gh.repo} [${gh.branch}]`);
+    } catch (e) { showMsg(false, e.message); }
+  };
+
+  btnCreateDev.onclick = async () => {
+    try {
+      const { owner, repo } = getCfg();
+      const mainRef = await ghFetch(`/repos/${owner}/${repo}/git/ref/heads/main`);
+      await ghFetch(`/repos/${owner}/${repo}/git/refs`, {
+        method: 'POST',
+        body: { ref: 'refs/heads/dev', sha: mainRef.object.sha },
+      });
+      await syncRemote();
+      showMsg(true, '已基于 main 成功创建 dev 分支');
+    } catch (e) { showMsg(false, '创建 dev 失败: ' + e.message); }
+  };
+
+  document.getElementById('btn-merge-main').onclick = async () => {
+    if (!confirm('确认将 dev 分支合并发布到 main 分支吗？')) return;
+    try {
+      const { owner, repo } = getCfg();
+      await ghFetch(`/repos/${owner}/${repo}/merges`, {
+        method: 'POST',
+        body: { base: 'main', head: 'dev', commit_message: 'chore: merge dev into main' },
+      });
+      showMsg(true, '发布成功！已将 dev 合并至 main 分支');
+    } catch (e) { showMsg(false, '合并失败: ' + e.message); }
+  };
+
+  document.getElementById('btn-paste').onclick = () => {
+    navigator.clipboard?.readText().then((t) => {
+      patchInput.value = t;
+      localStorage.setItem('ghp_draft_patch', t);
+    }).catch(() => showMsg(false, '请长按输入框手动粘贴'));
+  };
+  document.getElementById('btn-clear-input').onclick = () => {
+    patchInput.value = '';
+    localStorage.removeItem('ghp_draft_patch');
+  };
+
+  document.getElementById('btn-import').onclick = async () => {
+    try {
+      const newUnits = parsePatchToUnits(patchInput.value);
+      const merged = loadQueue().concat(newUnits);
+      await preloadFiles(merged);
+      const sim = simulateQueue(merged);
+      if (sim.errorCount > 0) {
+        const errs = sim.fileSummaries.filter((f) => f.hasError).map((f) => f.file + ': ' + f.errorText).join(' | ');
+        showMsg(false, '校验未通过（未入队）：' + errs);
+        return;
+      }
+      saveQueue(merged);
+      patchInput.value = '';
+      localStorage.removeItem('ghp_draft_patch');
+      renderQueue();
+      showMsg(true, `导入成功！新增 ${newUnits.length} 块`);
+    } catch (e) { showMsg(false, e.message); }
+  };
+
+  document.getElementById('btn-recheck').onclick = async () => {
+    try {
+      await syncRemote();
+      await preloadFiles(loadQueue());
+      renderQueue();
+      showMsg(true, '已从远端重新拉取并校验');
+    } catch (e) { showMsg(false, e.message); }
+  };
+
+  document.getElementById('btn-clear-queue').onclick = () => {
+    if (!confirm('确认清空暂存队列吗？')) return;
+    saveQueue([]);
+    renderQueue();
+  };
+
+  stgList.onclick = (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const act = btn.getAttribute('data-act');
+    const file = btn.getAttribute('data-file');
+    if (act === 'del') {
+      saveQueue(loadQueue().filter((u) => u.file !== file));
+      renderQueue();
+    } else if (act === 'preview') {
+      const f = currentSim.fileSummaries.find((x) => x.file === file);
+      if (!f) return;
+      document.getElementById('file-modal-title').textContent = f.file;
+      previewData.after = f.existedAfter ? f.rawAfter : '(文件将被删除)';
+      previewData.diff = f.action === 'create'
+        ? '=== 新建文件 ===\n' + previewData.after
+        : (f.action === 'delete' ? '=== 删除文件 ===\n' + f.rawBefore : `--- 修改前 (${f.rawBefore.split('\n').length} 行)\n+++ 修改后 (${previewData.after.split('\n').length} 行)\n\n` + previewData.after);
+      fileModalContent.textContent = previewData.diff;
+      fileModal.classList.add('show');
+    }
+  };
+
+  document.getElementById('btn-mode-diff').onclick = () => { fileModalContent.textContent = previewData.diff; };
+  document.getElementById('btn-mode-after').onclick = () => { fileModalContent.textContent = previewData.after; };
+  document.getElementById('btn-file-close').onclick = () => fileModal.classList.remove('show');
+  fileModal.onclick = (e) => { if (e.target === fileModal) fileModal.classList.remove('show'); };
+
+  // ---------- 原子提交到 GitHub (Git Data API) ----------
+  btnCommit.onclick = async () => {
+    if (!currentSim.canCommit || !gh.connected) return;
+    if (!confirm(`确认将 ${currentSim.fileCount} 个文件原子提交到 ${gh.owner}/${gh.repo} [${gh.branch}] 吗？`)) return;
+    btnCommit.disabled = true;
+    btnCommit.textContent = '提交中...';
+    try {
+      const { owner, repo, branch } = gh;
+      const treeItems = [];
+      for (const f of currentSim.fileSummaries) {
+        if (!f.existedAfter) {
+          treeItems.push({ path: f.file, mode: '100644', type: 'blob', sha: null });
+        } else {
+          const blob = await ghFetch(`/repos/${owner}/${repo}/git/blobs`, {
+            method: 'POST',
+            body: { content: utf8ToBase64(f.rawAfter), encoding: 'base64' },
+          });
+          treeItems.push({ path: f.file, mode: '100644', type: 'blob', sha: blob.sha });
+        }
+      }
+      const newTree = await ghFetch(`/repos/${owner}/${repo}/git/trees`, {
+        method: 'POST',
+        body: { base_tree: gh.baseTreeSha, tree: treeItems },
+      });
+      const msg = commitMsgInput.value.trim() || ('patch: update ' + currentSim.fileSummaries.map((x) => x.file).slice(0, 3).join(', '));
+      const newCommit = await ghFetch(`/repos/${owner}/${repo}/git/commits`, {
+        method: 'POST',
+        body: { message: msg, tree: newTree.sha, parents: [gh.headCommitSha] },
+      });
+      await ghFetch(`/repos/${owner}/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, {
+        method: 'PATCH',
+        body: { sha: newCommit.sha, force: false },
+      });
+      saveQueue([]);
+      commitMsgInput.value = '';
+      await syncRemote();
+      renderQueue();
+      showMsg(true, `原子提交成功！Commit: ${newCommit.sha.slice(0, 7)}`);
+    } catch (e) {
+      showMsg(false, '提交失败: ' + e.message);
+    } finally {
+      btnCommit.textContent = '原子提交到 GitHub';
+      renderQueue();
+    }
+  };
+
+  renderQueue();
+})();
+</script>
+</body>
+</html>
