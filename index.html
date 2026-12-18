@@ -43,7 +43,21 @@
   .badge.ok { background:rgba(16,185,129,0.2); color:#34d399; }
   .badge.err { background:rgba(239,68,68,0.2); color:#f87171; }
   .badge.info { background:rgba(99,102,241,0.22); color:#a5b4fc; }
+  .badge.warn { background:rgba(245,158,11,0.22); color:#fcd34d; }
   .badge.muted { background:#273046; color:#94a3b8; }
+  .import-err-box { border:1px solid var(--err); background:rgba(239,68,68,0.1); border-radius:10px; padding:10px; display:none; flex-direction:column; gap:8px; }
+  .import-err-box.show { display:flex; }
+  .import-err-text { margin:0; max-height:220px; overflow:auto; font-family:ui-monospace,monospace; font-size:12px; color:#fecaca; white-space:pre-wrap; word-break:break-all; line-height:1.45; }
+  .err-batch-list { display:flex; flex-direction:column; gap:8px; max-height:360px; overflow:auto; }
+  .err-batch-card { border:1px solid rgba(239,68,68,0.45); border-radius:9px; background:rgba(15,18,28,0.75); padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
+  .err-batch-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .batch-group { border:1px solid var(--bd); border-radius:11px; background:#121722; overflow:hidden; }
+  .batch-group.has-err { border-color:rgba(239,68,68,0.55); }
+  .batch-head { padding:8px 10px; background:var(--card2); border-bottom:1px solid var(--bd); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .batch-files { padding:7px; display:flex; flex-direction:column; gap:6px; }
+  .seg-tabs { display:inline-flex; padding:2px; border-radius:8px; background:#0a0c12; border:1px solid var(--bd); gap:2px; }
+  .seg-tab { padding:4px 9px; border:none; border-radius:6px; background:transparent; color:var(--muted); font-size:11.5px; font-weight:700; cursor:pointer; }
+  .seg-tab.active { background:var(--acc); color:#fff; }
   .empty { text-align:center; color:var(--muted); padding:18px 10px; font-size:13px; }
   .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,0.72); display:none; align-items:center; justify-content:center; padding:12px; z-index:99; }
   .modal-bg.show { display:flex; }
@@ -78,17 +92,34 @@
   <div id="msg-box" class="msg"></div>
 
   <div class="card">
-    <div class="title"><span>1. 导入 AI 输出的补丁</span></div>
+    <div class="title"><span>1. 导入 AI 输出的补丁（通过块自动入队，失败块生成精简报错）</span></div>
     <textarea id="patch-input" placeholder="粘贴补丁内容（支持 FILE:/CREATE:/REWRITE:/DELETE:）..."></textarea>
     <div class="btns">
       <button type="button" id="btn-paste">剪贴板粘贴</button>
       <button type="button" id="btn-clear-input">清空输入</button>
       <button type="button" id="btn-import" class="primary">+ 校验并导入队列</button>
     </div>
+    <div id="import-err-box" class="import-err-box">
+      <div class="title" style="font-size:13.5px;color:#fca5a5;">
+        <span id="import-err-title">待修复报错</span>
+        <div class="btns">
+          <button type="button" id="btn-copy-ai-err" class="sm danger">一键复制全部精简报错发 AI</button>
+          <button type="button" id="btn-copy-ai-err-full" class="sm">复制全部完整版</button>
+          <button type="button" id="btn-clear-ai-err" class="sm">清空报错</button>
+        </div>
+      </div>
+      <div id="import-err-list" class="err-batch-list"></div>
+    </div>
   </div>
 
   <div class="card">
-    <div class="title"><span>2. 待提交汇总</span></div>
+    <div class="title">
+      <span>2. 待提交汇总（最新在最上）</span>
+      <div class="seg-tabs">
+        <button type="button" class="seg-tab active" id="btn-stg-mode-batch">按导入批次</button>
+        <button type="button" class="seg-tab" id="btn-stg-mode-file">按文件合并</button>
+      </div>
+    </div>
     <div id="stg-summary" class="summary-bar">队列为空</div>
     <div class="row">
       <input type="text" id="commit-msg" class="grow" placeholder="Commit 说明（可选，默认自动生成）" />
@@ -187,16 +218,77 @@
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return new TextDecoder().decode(bytes);
   }
-
-  // ---------- 队列本地存储 ----------
-  function queueKey() {
-    return 'ghp_queue_' + (cfgRepo.value.trim() || 'default').toLowerCase();
+  function formatLocalTime(date = new Date()) {
+    const p = (n, len = 2) => String(n).padStart(len, '0');
+    return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())} ${p(date.getHours())}:${p(date.getMinutes())}:${p(date.getSeconds())}`;
   }
+  function copyText(text, label) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showMsg(true, label || '已复制')).catch(() => fallbackCopy(text, label));
+    } else fallbackCopy(text, label);
+  }
+  function fallbackCopy(text, label) {
+    const tmp = document.createElement('textarea');
+    tmp.value = text; tmp.style.position = 'fixed'; tmp.style.opacity = '0';
+    document.body.appendChild(tmp); tmp.select();
+    try { document.execCommand('copy'); showMsg(true, label || '已复制'); }
+    catch { showMsg(false, '复制失败，请手动长按选择复制'); }
+    document.body.removeChild(tmp);
+  }
+
+  // ---------- 队列与报错本地存储 ----------
+  function repoScope() {
+    return (cfgRepo.value.trim() || 'default').toLowerCase();
+  }
+  function queueKey() { return 'ghp_queue_' + repoScope(); }
+  function errorsKey() { return 'ghp_errors_' + repoScope(); }
+  function metaKey() { return 'ghp_meta_' + repoScope(); }
   function loadQueue() {
     try { return JSON.parse(localStorage.getItem(queueKey()) || '[]'); } catch { return []; }
   }
   function saveQueue(items) {
     localStorage.setItem(queueKey(), JSON.stringify(items));
+  }
+  function loadErrors() {
+    try { return JSON.parse(localStorage.getItem(errorsKey()) || '[]'); } catch { return []; }
+  }
+  function saveErrors(errors) {
+    localStorage.setItem(errorsKey(), JSON.stringify(Array.isArray(errors) ? errors : []));
+  }
+  function loadMeta() {
+    try { return JSON.parse(localStorage.getItem(metaKey()) || '{}'); } catch { return {}; }
+  }
+  function saveMeta(meta) {
+    localStorage.setItem(metaKey(), JSON.stringify(meta));
+  }
+  function consumeNextBatchInfo() {
+    const meta = loadMeta();
+    const seq = Number(meta.nextBatchSeq || 1);
+    meta.nextBatchSeq = seq + 1;
+    saveMeta(meta);
+    const now = new Date();
+    return {
+      batchId: 'b-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      batchLabel: '导入 #' + seq,
+      importedAtText: formatLocalTime(now),
+    };
+  }
+  function appendErrorEntry(entry) {
+    const errors = loadErrors();
+    const maxSeq = errors.reduce((mx, e) => Math.max(mx, Number(e.seq || 0)), 0);
+    errors.push({
+      id: 'err-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      seq: maxSeq + 1,
+      createdAtText: formatLocalTime(new Date()),
+      addedCount: Number(entry.addedCount || 0),
+      failedCount: Number(entry.failedCount || 1),
+      compactBody: String(entry.compactBody || ''),
+      fullBody: String(entry.fullBody || ''),
+      compactText: String(entry.compactText || ''),
+      fullText: String(entry.fullText || ''),
+    });
+    saveErrors(errors);
+    return errors;
   }
 
   // ---------- GitHub API ----------
@@ -354,13 +446,24 @@
     return units;
   }
 
-  // ---------- 匹配与语法校验 ----------
+  // ---------- 匹配、报错提示与语法校验 ----------
+  function adjustReplacementIndent(replaceText, indentDelta) {
+    if (!indentDelta) return replaceText;
+    const lines = String(replaceText || '').split('\n');
+    if (indentDelta > 0) {
+      const pad = ' '.repeat(indentDelta);
+      return lines.map((l) => (l.trim().length > 0 ? pad + l : '')).join('\n');
+    }
+    const dropRe = new RegExp('^ {0,' + (-indentDelta) + '}');
+    return lines.map((l) => (l.trim().length > 0 ? l.replace(dropRe, '') : '')).join('\n');
+  }
+
   function findBlockPositions(text, search) {
     const posList = [];
     if (!search) return posList;
     let p = text.indexOf(search);
     while (p !== -1) {
-      posList.push({ start: p, end: p + search.length });
+      posList.push({ start: p, end: p + search.length, fuzzyMode: '', indentDelta: 0 });
       p = text.indexOf(search, p + 1);
     }
     if (posList.length) return posList;
@@ -379,10 +482,88 @@
       }
       if (ok) {
         const last = r + sLines.length - 1;
-        posList.push({ start: offsets[r], end: offsets[last] + tLines[last].length });
+        posList.push({ start: offsets[r], end: offsets[last] + tLines[last].length, fuzzyMode: '忽略行尾空格', indentDelta: 0 });
       }
     }
-    return posList;
+    if (posList.length) return posList;
+
+    const nonEmptyCount = sLines.filter((l) => l.trim().length > 0).length;
+    const nonWsChars = search.replace(/\s+/g, '').length;
+    if (nonEmptyCount >= 2 || nonWsChars >= 24) {
+      const indentHits = [];
+      for (let r = 0; r <= tLines.length - sLines.length; r++) {
+        let ok = true;
+        for (let c = 0; c < sLines.length; c++) {
+          if (tLines[r + c].trim() !== sLines[c].trim()) { ok = false; break; }
+        }
+        if (ok) {
+          let indentDelta = 0;
+          for (let c = 0; c < sLines.length; c++) {
+            if (sLines[c].trim().length > 0) {
+              const diskLead = (tLines[r + c].match(/^ */) || [''])[0].length;
+              const searchLead = (sLines[c].match(/^ */) || [''])[0].length;
+              indentDelta = diskLead - searchLead;
+              break;
+            }
+          }
+          const last = r + sLines.length - 1;
+          indentHits.push({ start: offsets[r], end: offsets[last] + tLines[last].length, fuzzyMode: '忽略缩进空白差异', indentDelta });
+        }
+      }
+      if (indentHits.length === 1) return indentHits;
+    }
+    return [];
+  }
+
+  function compactSearchAnchor(searchText) {
+    const lines = normalizeLF(searchText || '').split('\n');
+    if (lines.length <= 8) return lines.join('\n');
+    return [...lines.slice(0, 3), '... (省略中间 ' + (lines.length - 5) + ' 行) ...', ...lines.slice(-2)].join('\n');
+  }
+
+  function buildSearchMismatchHint(targetText, searchText) {
+    const fileLines = normalizeLF(targetText || '').split('\n');
+    const sLines = normalizeLF(searchText || '').split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!sLines.length || !fileLines.length) return '';
+    const anchorLine = sLines.find((l) => l.length >= 10) || sLines[0];
+    let hitIdx = -1;
+    for (let i = 0; i < fileLines.length; i++) {
+      const trimmed = fileLines[i].trim();
+      if (!trimmed) continue;
+      if (trimmed === anchorLine || (anchorLine.length >= 10 && trimmed.includes(anchorLine))) {
+        hitIdx = i;
+        break;
+      }
+    }
+    if (hitIdx === -1) return '远端参考: 目标文件中未找到特征行 `' + anchorLine.slice(0, 72) + '`';
+    const from = Math.max(0, hitIdx - 2);
+    const to = Math.min(fileLines.length, hitIdx + 3);
+    const ctx = [];
+    for (let k = from; k < to; k++) ctx.push((k + 1) + ': ' + fileLines[k].slice(0, 120));
+    return '远端第 ' + (hitIdx + 1) + ' 行附近实际内容:\n' + ctx.join('\n');
+  }
+
+  function formatUnitAsPatchCode(u) {
+    if (!u) return '';
+    if (u.action === 'modify') {
+      return ['FILE: ' + u.file, '<'.repeat(7) + ' SEARCH', String(u.search || ''), '='.repeat(7), String(u.replace || ''), '>'.repeat(7) + ' REPLACE'].join('\n');
+    }
+    if (u.action === 'create') {
+      return [(u.isRewrite ? 'REWRITE: ' : 'CREATE: ') + u.file, '<'.repeat(7) + ' CONTENT', String(u.content || ''), '>'.repeat(7) + ' END'].join('\n');
+    }
+    if (u.action === 'delete') return 'DELETE: ' + u.file;
+    return '';
+  }
+
+  function formatUnitCompactError(u, reason, hint, idx) {
+    const lines = [
+      '=== 失败 #' + (idx + 1) + '（原第 ' + u.origSeq + ' 块）===',
+      '文件: ' + u.file + ' (' + (u.action === 'create' && u.isRewrite ? 'rewrite' : u.action) + ')',
+      '原因: ' + reason,
+    ];
+    if (hint) lines.push(hint);
+    if (u.action === 'modify' && u.search) lines.push('SEARCH 锚点:\n' + compactSearchAnchor(u.search));
+    return lines.join('\n');
   }
 
   function validateSyntax(rel, content) {
@@ -398,6 +579,7 @@
 
   function simulateQueue(units) {
     const vMap = new Map();
+    const unitResults = [];
     let errorCount = 0;
 
     const getVirtual = (rel) => {
@@ -409,40 +591,61 @@
       const st = {
         file: rel, existedDisk, rawDisk, lfDisk,
         existedNow: existedDisk, lfNow: lfDisk,
-        blockCount: 0, hasError: false, errorText: '',
+        blockCount: 0, lastTouchedIndex: 0,
+        lastBatchLabel: '', lastImportedAtText: '',
+        hasError: false, errorText: '',
       };
       vMap.set(rel, st);
       return st;
     };
 
-    for (const u of units) {
+    for (let idx = 0; idx < units.length; idx++) {
+      const u = units[idx];
+      const seq = idx + 1;
       const st = getVirtual(u.file);
       st.blockCount++;
+      st.lastTouchedIndex = seq;
+      st.lastBatchLabel = u.batchLabel || st.lastBatchLabel;
+      st.lastImportedAtText = u.importedAtText || st.lastImportedAtText;
+
       if (u.action === 'create') {
         if (!u.isRewrite && st.existedNow) {
-          errorCount++; st.hasError = true; st.errorText = '文件已存在，请改用 REWRITE:';
+          errorCount++; st.hasError = true; st.errorText = '目标文件已存在，请改用 REWRITE:';
+          unitResults.push({ id: u.id, index: seq, file: u.file, ok: false, statusText: st.errorText, hint: '', isNewCandidate: Boolean(u.isNewCandidate) });
         } else {
           const raw = String(u.content || '');
+          const statusText = st.existedNow ? '整文件覆写' : '新建文件';
           st.existedNow = true;
           st.lfNow = normalizeLF(raw) + (raw.endsWith('\n') ? '' : '\n');
+          unitResults.push({ id: u.id, index: seq, file: u.file, ok: true, statusText, isNewCandidate: Boolean(u.isNewCandidate) });
         }
       } else if (u.action === 'delete') {
         if (!st.existedNow) {
-          errorCount++; st.hasError = true; st.errorText = '文件不存在，无法删除';
+          errorCount++; st.hasError = true; st.errorText = '目标文件不存在，无法删除';
+          unitResults.push({ id: u.id, index: seq, file: u.file, ok: false, statusText: st.errorText, hint: '', isNewCandidate: Boolean(u.isNewCandidate) });
         } else {
           st.existedNow = false; st.lfNow = '';
+          unitResults.push({ id: u.id, index: seq, file: u.file, ok: true, statusText: '删除文件', isNewCandidate: Boolean(u.isNewCandidate) });
         }
       } else {
         if (!st.existedNow) {
           errorCount++; st.hasError = true; st.errorText = '目标文件不存在';
+          unitResults.push({ id: u.id, index: seq, file: u.file, ok: false, statusText: st.errorText, hint: '', isNewCandidate: Boolean(u.isNewCandidate) });
         } else {
           const hits = findBlockPositions(st.lfNow, u.search);
           if (hits.length === 0) {
-            errorCount++; st.hasError = true; st.errorText = '未找到匹配的 SEARCH 内容';
+            errorCount++; st.hasError = true; st.errorText = '未找到匹配的 SEARCH 内容（上下文不符或与前置块冲突）';
+            const hint = buildSearchMismatchHint(st.lfNow, u.search);
+            unitResults.push({ id: u.id, index: seq, file: u.file, ok: false, statusText: st.errorText, hint, isNewCandidate: Boolean(u.isNewCandidate) });
           } else if (hits.length > 1) {
-            errorCount++; st.hasError = true; st.errorText = '匹配到 ' + hits.length + ' 处相同代码，请补充上下文';
+            errorCount++; st.hasError = true; st.errorText = '匹配到 ' + hits.length + ' 处相同代码，需要 AI 补充更多上下文';
+            const hitLines = hits.map((h) => st.lfNow.slice(0, h.start).split('\n').length);
+            unitResults.push({ id: u.id, index: seq, file: u.file, ok: false, statusText: st.errorText, hint: '匹配位置分别位于第 ' + hitLines.join('、') + ' 行', isNewCandidate: Boolean(u.isNewCandidate) });
           } else {
-            st.lfNow = st.lfNow.slice(0, hits[0].start) + u.replace + st.lfNow.slice(hits[0].end);
+            const hit = hits[0];
+            const resolvedReplace = adjustReplacementIndent(String(u.replace || ''), hit.indentDelta || 0);
+            st.lfNow = st.lfNow.slice(0, hit.start) + resolvedReplace + st.lfNow.slice(hit.end);
+            unitResults.push({ id: u.id, index: seq, file: u.file, ok: true, statusText: '匹配成功' + (hit.fuzzyMode ? '（' + hit.fuzzyMode + '）' : ''), isNewCandidate: Boolean(u.isNewCandidate) });
           }
         }
       }
@@ -452,7 +655,14 @@
     for (const st of vMap.values()) {
       if (!st.hasError && st.existedNow && (st.lfNow !== st.lfDisk || !st.existedDisk)) {
         const synErr = validateSyntax(st.file, st.lfNow);
-        if (synErr) { errorCount++; st.hasError = true; st.errorText = synErr; }
+        if (synErr) {
+          errorCount++; st.hasError = true; st.errorText = synErr;
+          for (let k = unitResults.length - 1; k >= 0; k--) {
+            if (unitResults[k].file === st.file && unitResults[k].ok) {
+              unitResults[k].ok = false; unitResults[k].statusText = synErr; break;
+            }
+          }
+        }
       }
       let action = 'modify';
       if (!st.existedDisk && st.existedNow) action = 'create';
@@ -461,20 +671,118 @@
         file: st.file, action,
         existedBefore: st.existedDisk, rawBefore: st.lfDisk,
         existedAfter: st.existedNow, rawAfter: st.existedNow ? st.lfNow : '',
-        blockCount: st.blockCount, hasError: st.hasError, errorText: st.errorText,
+        blockCount: st.blockCount, lastTouchedIndex: st.lastTouchedIndex,
+        lastBatchLabel: st.lastBatchLabel, lastImportedAtText: st.lastImportedAtText,
+        hasError: st.hasError, errorText: st.errorText,
       });
     }
 
-    return { totalCount: units.length, fileCount: fileSummaries.length, errorCount, canCommit: units.length > 0 && errorCount === 0, fileSummaries };
+    const summaryByFile = new Map(fileSummaries.map((f) => [f.file, f]));
+    const fileBatchIds = new Map();
+    const fileBatchLabels = new Map();
+    const batchMap = new Map();
+
+    units.forEach((u) => {
+      const bId = u.batchId || u.batchLabel || 'legacy';
+      const bLabel = u.batchLabel || '历史导入';
+      const bTime = u.importedAtText || '';
+      if (!fileBatchIds.has(u.file)) { fileBatchIds.set(u.file, new Set()); fileBatchLabels.set(u.file, []); }
+      if (!fileBatchIds.get(u.file).has(bId)) { fileBatchIds.get(u.file).add(bId); fileBatchLabels.get(u.file).push(bLabel); }
+      if (!batchMap.has(bId)) batchMap.set(bId, { batchId: bId, batchLabel: bLabel, importedAtText: bTime, unitCount: 0, filesMap: new Map() });
+      const grp = batchMap.get(bId);
+      grp.unitCount++;
+      if (!grp.filesMap.has(u.file)) grp.filesMap.set(u.file, { file: u.file, blockCount: 0 });
+      grp.filesMap.get(u.file).blockCount++;
+    });
+
+    fileSummaries.forEach((f) => { f.batchLabels = fileBatchLabels.get(f.file) || (f.lastBatchLabel ? [f.lastBatchLabel] : []); });
+    fileSummaries.sort((a, b) => b.lastTouchedIndex - a.lastTouchedIndex);
+
+    const batchGroups = Array.from(batchMap.values()).reverse().map((grp) => {
+      const files = Array.from(grp.filesMap.values()).reverse().map((bf) => {
+        const fsumm = summaryByFile.get(bf.file);
+        const sharedBatches = fileBatchIds.get(bf.file)?.size || 1;
+        return {
+          file: bf.file, blockCount: bf.blockCount,
+          totalBlockCount: fsumm ? fsumm.blockCount : bf.blockCount, sharedBatches,
+          action: fsumm ? fsumm.action : 'modify',
+          hasError: fsumm ? fsumm.hasError : false, errorText: fsumm ? fsumm.errorText : '',
+        };
+      });
+      return {
+        batchId: grp.batchId, batchLabel: grp.batchLabel, importedAtText: grp.importedAtText,
+        unitCount: grp.unitCount, fileCount: files.length, hasError: files.some((x) => x.hasError), files,
+      };
+    });
+
+    return {
+      totalCount: units.length, fileCount: fileSummaries.length, batchCount: batchGroups.length,
+      errorCount, canCommit: units.length > 0 && errorCount === 0,
+      unitResults, fileSummaries, batchGroups,
+    };
   }
 
-  let currentSim = { totalCount: 0, fileCount: 0, errorCount: 0, canCommit: false, fileSummaries: [] };
+  let currentSim = { totalCount: 0, fileCount: 0, batchCount: 0, errorCount: 0, canCommit: false, fileSummaries: [], batchGroups: [] };
+  let stagingViewMode = 'batch';
   let previewData = { diff: '', after: '' };
+  const importErrBox = document.getElementById('import-err-box');
+  const importErrTitle = document.getElementById('import-err-title');
+  const importErrList = document.getElementById('import-err-list');
+
+  function renderStagingErrors(list) {
+    const errors = Array.isArray(list) ? list : loadErrors();
+    if (!errors.length) {
+      importErrBox.classList.remove('show');
+      importErrList.innerHTML = '';
+      return;
+    }
+    const totalFailed = errors.reduce((s, it) => s + Number(it.failedCount || 1), 0);
+    importErrTitle.textContent = `待修复报错（共 ${errors.length} 批 · ${totalFailed} 个失败块）`;
+    importErrList.innerHTML = errors.slice().reverse().map((it) => {
+      const statBadge = it.addedCount > 0
+        ? `<span class="badge warn">本批已入队 ${it.addedCount} · 失败 ${it.failedCount}</span>`
+        : `<span class="badge err">0 入队 · 失败 ${it.failedCount || 1}</span>`;
+      return `<div class="err-batch-card">
+        <div class="err-batch-head">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="badge info">报错 #${it.seq}</span>
+            <span class="meta">${esc(it.createdAtText || '')}</span>
+            ${statBadge}
+          </div>
+          <div class="btns">
+            <button type="button" class="sm" data-eact="copy" data-eid="${esc(it.id)}">复制本批</button>
+            <button type="button" class="sm danger" data-eact="del" data-eid="${esc(it.id)}">移除</button>
+          </div>
+        </div>
+        <pre class="import-err-text">${esc(it.compactBody || it.compactText || '')}</pre>
+      </div>`;
+    }).join('');
+    importErrBox.classList.add('show');
+  }
+
+  function buildCombinedErrorReport(mode) {
+    const errors = loadErrors();
+    if (!errors.length) return '';
+    if (errors.length === 1) return mode === 'full' ? (errors[0].fullText || errors[0].compactText || '') : (errors[0].compactText || '');
+    let totalFailed = 0, totalAdded = 0;
+    errors.forEach((it) => { totalFailed += Number(it.failedCount || 1); totalAdded += Number(it.addedCount || 0); });
+    const header = `共有 ${errors.length} 批补丁共 ${totalFailed} 个代码块未通过校验` +
+      (totalAdded > 0 ? `（其余 ${totalAdded} 个通过块均已入队，请勿重复输出）` : '') +
+      '。\n请仅针对以下各批次失败块修正后重新输出标准补丁（FILE: / CREATE: / REWRITE: / DELETE:）：';
+    const parts = errors.map((it) => {
+      const body = mode === 'full' ? (it.fullBody || it.fullText || it.compactBody || '') : (it.compactBody || it.compactText || '');
+      return `\n--- 报错 #${it.seq} (${it.createdAtText || ''}) ---\n${body}`;
+    });
+    return header + '\n' + parts.join('\n');
+  }
 
   function renderQueue() {
     const units = loadQueue();
     currentSim = simulateQueue(units);
     btnCommit.disabled = !currentSim.canCommit || !gh.connected;
+    document.getElementById('btn-stg-mode-batch').classList.toggle('active', stagingViewMode === 'batch');
+    document.getElementById('btn-stg-mode-file').classList.toggle('active', stagingViewMode === 'file');
+
     if (currentSim.totalCount === 0) {
       stgSummary.className = 'summary-bar';
       stgSummary.textContent = '队列为空，请在上方导入补丁';
@@ -482,16 +790,50 @@
       return;
     }
     stgSummary.className = 'summary-bar ' + (currentSim.errorCount ? 'has-err' : 'ready');
-    stgSummary.innerHTML = `<div>待提交 <strong>${currentSim.fileCount}</strong> 个文件（${currentSim.totalCount} 块）</div>` +
+    stgSummary.innerHTML = `<div>待提交 <strong>${currentSim.fileCount}</strong> 个文件（<strong>${currentSim.batchCount || 1}</strong> 次导入 · <strong>${currentSim.totalCount}</strong> 块）</div>` +
       `<div>${currentSim.errorCount ? '<span class="badge err">' + currentSim.errorCount + ' 处冲突</span>' : '<span class="badge ok">校验通过</span>'}</div>`;
 
+    const makeActBadge = (act) => act === 'create' ? '<span class="badge info">新建</span>' : (act === 'delete' ? '<span class="badge err">删除</span>' : '<span class="badge ok">修改</span>');
+
+    if (stagingViewMode === 'batch' && currentSim.batchGroups.length > 0) {
+      stgList.innerHTML = currentSim.batchGroups.map((grp) => {
+        const rowsHtml = grp.files.map((f) => {
+          const statText = f.sharedBatches > 1 ? `本批 ${f.blockCount} 块 · 累计 ${f.totalBlockCount} 块` : `${f.blockCount} 块`;
+          const sharedBadge = f.sharedBatches > 1 ? `<span class="badge warn">跨 ${f.sharedBatches} 批</span>` : '';
+          const errBadge = f.hasError ? `<span class="badge err">${esc(f.errorText)}</span>` : '';
+          return `<div class="stack-item${f.hasError ? ' has-err' : ''}">
+            <div class="stack-main">
+              <div class="stack-file">${esc(f.file)}</div>
+              <div class="stack-sub">${makeActBadge(f.action)}<span class="badge muted">${statText}</span>${sharedBadge}${errBadge}</div>
+            </div>
+            <div class="btns">
+              <button type="button" class="sm" data-act="preview" data-file="${esc(f.file)}">预览</button>
+              <button type="button" class="sm danger" data-act="del" data-file="${esc(f.file)}" data-batch-id="${esc(grp.batchId)}">移除</button>
+            </div>
+          </div>`;
+        }).join('');
+        return `<div class="batch-group${grp.hasError ? ' has-err' : ''}">
+          <div class="batch-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="badge info">${esc(grp.batchLabel)}</span>
+              ${grp.importedAtText ? `<span class="meta">${esc(grp.importedAtText)}</span>` : ''}
+              <span class="badge muted">${grp.fileCount} 文件 · ${grp.unitCount} 块</span>
+            </div>
+            <button type="button" class="sm danger" data-bact="del-batch" data-batch-id="${esc(grp.batchId)}">移除本批</button>
+          </div>
+          <div class="batch-files">${rowsHtml}</div>
+        </div>`;
+      }).join('');
+      return;
+    }
+
     stgList.innerHTML = currentSim.fileSummaries.map((f) => {
-      const actBadge = f.action === 'create' ? '<span class="badge info">新建</span>' : (f.action === 'delete' ? '<span class="badge err">删除</span>' : '<span class="badge ok">修改</span>');
+      const batchBadges = (f.batchLabels || []).map((lb) => `<span class="badge info">${esc(lb)}</span>`).join('');
       const errBadge = f.hasError ? `<span class="badge err">${esc(f.errorText)}</span>` : '';
       return `<div class="stack-item${f.hasError ? ' has-err' : ''}">
         <div class="stack-main">
           <div class="stack-file">${esc(f.file)}</div>
-          <div class="stack-sub">${actBadge}<span class="badge muted">${f.blockCount} 块</span>${errBadge}</div>
+          <div class="stack-sub">${makeActBadge(f.action)}<span class="badge muted">${f.blockCount} 块</span>${batchBadges}${errBadge}</div>
         </div>
         <div class="btns">
           <button type="button" class="sm" data-act="preview" data-file="${esc(f.file)}">预览</button>
@@ -500,6 +842,9 @@
       </div>`;
     }).join('');
   }
+
+  document.getElementById('btn-stg-mode-batch').onclick = () => { stagingViewMode = 'batch'; renderQueue(); };
+  document.getElementById('btn-stg-mode-file').onclick = () => { stagingViewMode = 'file'; renderQueue(); };
 
   // ---------- 事件绑定 ----------
   document.getElementById('btn-toggle-token').onclick = function() {
@@ -552,22 +897,148 @@
     localStorage.removeItem('ghp_draft_patch');
   };
 
+  document.getElementById('btn-copy-ai-err').onclick = () => {
+    const txt = buildCombinedErrorReport('compact');
+    if (txt) copyText(txt, `已复制全部 ${loadErrors().length} 批精简报错，可直接发给 AI 修复`);
+  };
+  document.getElementById('btn-copy-ai-err-full').onclick = () => {
+    const txt = buildCombinedErrorReport('full');
+    if (txt) copyText(txt, `已复制全部 ${loadErrors().length} 批完整失败代码与报错`);
+  };
+  document.getElementById('btn-clear-ai-err').onclick = () => {
+    if (!loadErrors().length || !confirm('确认清空当前全部暂存报错记录吗？')) return;
+    saveErrors([]);
+    renderStagingErrors([]);
+    showMsg(true, '已清空全部报错记录');
+  };
+  importErrList.onclick = (e) => {
+    const btn = e.target.closest('button[data-eact]');
+    if (!btn) return;
+    const act = btn.getAttribute('data-eact');
+    const eid = btn.getAttribute('data-eid');
+    const errors = loadErrors();
+    if (act === 'copy') {
+      const found = errors.find((x) => x.id === eid);
+      if (found) copyText(found.compactText || '', '已复制报错 #' + found.seq);
+    } else if (act === 'del') {
+      const kept = errors.filter((x) => x.id !== eid);
+      saveErrors(kept);
+      renderStagingErrors(kept);
+      showMsg(true, '已移除该批报错记录');
+    }
+  };
+
   document.getElementById('btn-import').onclick = async () => {
+    let parsed;
     try {
-      const newUnits = parsePatchToUnits(patchInput.value);
-      const merged = loadQueue().concat(newUnits);
-      await preloadFiles(merged);
-      const sim = simulateQueue(merged);
-      if (sim.errorCount > 0) {
-        const errs = sim.fileSummaries.filter((f) => f.hasError).map((f) => f.file + ': ' + f.errorText).join(' | ');
-        showMsg(false, '校验未通过（未入队）：' + errs);
+      parsed = parsePatchToUnits(patchInput.value);
+    } catch (parseErr) {
+      const msg = '补丁格式解析失败（本次未加入队列）：' + parseErr.message;
+      const bodyText = msg + '\n请修复补丁指令标记（FILE: / CREATE: / REWRITE: / DELETE: 及 <<<<<<< / ======= / >>>>>>> 配对）后重新输出本批补丁。';
+      const errors = appendErrorEntry({ addedCount: 0, failedCount: 1, compactBody: bodyText, fullBody: bodyText, compactText: bodyText, fullText: bodyText });
+      renderStagingErrors(errors);
+      patchInput.value = '';
+      localStorage.removeItem('ghp_draft_patch');
+      showMsg(false, msg);
+      return;
+    }
+
+    try {
+      const existing = loadQueue();
+      const candidateNew = parsed.map((u, idx) => ({ ...u, origSeq: idx + 1, isNewCandidate: true }));
+      await preloadFiles(existing.concat(candidateNew));
+      const firstSim = simulateQueue(existing.concat(candidateNew));
+
+      if (firstSim.errorCount === 0) {
+        const batchInfo = consumeNextBatchInfo();
+        const newItems = candidateNew.map((u) => ({
+          id: u.id, action: u.action, isRewrite: Boolean(u.isRewrite), file: u.file,
+          search: u.search, replace: u.replace, content: u.content,
+          batchId: batchInfo.batchId, batchLabel: batchInfo.batchLabel, importedAtText: batchInfo.importedAtText,
+        }));
+        saveQueue(existing.concat(newItems));
+        patchInput.value = '';
+        localStorage.removeItem('ghp_draft_patch');
+        renderQueue();
+        const errCnt = loadErrors().length;
+        showMsg(true, `导入成功！${batchInfo.batchLabel} 新增 ${newItems.length} 块` + (errCnt ? `（另有 ${errCnt} 批历史报错待处理）` : ''));
         return;
       }
-      saveQueue(merged);
+
+      const firstResById = new Map(firstSim.unitResults.map((r) => [r.id, r]));
+      const failureInfoById = new Map();
+      const firstPassed = [];
+      candidateNew.forEach((u) => {
+        const res = firstResById.get(u.id);
+        if (res && res.ok) firstPassed.push(u);
+        else failureInfoById.set(u.id, { reason: res ? res.statusText : '校验失败', hint: res ? (res.hint || '') : '', collateral: false });
+      });
+
+      let finalPassed = [];
+      if (firstPassed.length > 0) {
+        const secondSim = simulateQueue(existing.concat(firstPassed));
+        const passedFileSet = new Set(firstPassed.map((u) => u.file));
+        const brokenFiles = new Set(secondSim.fileSummaries.filter((f) => f.hasError && passedFileSet.has(f.file)).map((f) => f.file));
+        if (brokenFiles.size > 0) {
+          const sumByFile = new Map(secondSim.fileSummaries.map((f) => [f.file, f]));
+          firstPassed.forEach((u) => {
+            if (brokenFiles.has(u.file)) {
+              failureInfoById.set(u.id, { reason: '因同文件其他块失败连带未入队（' + (sumByFile.get(u.file)?.errorText || '上下文或语法失败') + '）', hint: '', collateral: true });
+            } else finalPassed.push(u);
+          });
+        } else {
+          finalPassed = firstPassed;
+        }
+      }
+
+      if (finalPassed.length > 0) {
+        const batchInfo = consumeNextBatchInfo();
+        const newItems = finalPassed.map((u) => ({
+          id: u.id, action: u.action, isRewrite: Boolean(u.isRewrite), file: u.file,
+          search: u.search, replace: u.replace, content: u.content,
+          batchId: batchInfo.batchId, batchLabel: batchInfo.batchLabel, importedAtText: batchInfo.importedAtText,
+        }));
+        saveQueue(existing.concat(newItems));
+      }
+
+      const failedCandidates = candidateNew.filter((u) => failureInfoById.has(u.id));
+      const directFailed = failedCandidates.filter((u) => !failureInfoById.get(u.id).collateral);
+      const collateralFailed = failedCandidates.filter((u) => failureInfoById.get(u.id).collateral);
+
+      const reportHeader = finalPassed.length > 0
+        ? [`以下 ${failedCandidates.length} 个代码块未入队（其余 ${finalPassed.length} 个已成功导入队列，请勿重复输出）。`, '请仅针对下列失败块修正后重新输出标准补丁（FILE: / CREATE: / REWRITE: / DELETE:）：']
+        : [`以下 ${failedCandidates.length} 个代码块未通过校验（0 个入队）。`, '请根据报错与远端参考修正后重新输出标准补丁（FILE: / CREATE: / REWRITE: / DELETE:）：'];
+
+      const compactBlocks = directFailed.map((u, idx) => {
+        const info = failureInfoById.get(u.id);
+        return '\n' + formatUnitCompactError(u, info.reason, info.hint, idx);
+      });
+      if (collateralFailed.length > 0) {
+        compactBlocks.push(`\n另 ${collateralFailed.length} 个同文件块连带未入队（原第 ${collateralFailed.map((u) => u.origSeq).join('、')} 块），修复上述问题后请一并重发这几块。`);
+      }
+      const compactBody = compactBlocks.join('\n').trim();
+      const aiErrorReport = reportHeader.concat(compactBlocks).join('\n');
+
+      const fullBlocks = failedCandidates.map((u, idx) => {
+        const info = failureInfoById.get(u.id);
+        return ['', `=== 失败块 #${idx + 1}（原第 ${u.origSeq} 块）===`, `目标文件: ${u.file} (${u.action})`, `报错原因: ${info.reason}`, ...(info.hint ? [info.hint] : []), ...(info.collateral ? [] : ['原失败代码:\n' + formatUnitAsPatchCode(u)])].join('\n');
+      });
+      const fullBody = fullBlocks.join('\n').trim();
+      const aiFullErrorReport = reportHeader.concat(fullBlocks).join('\n');
+
+      const errors = appendErrorEntry({
+        addedCount: finalPassed.length, failedCount: failedCandidates.length,
+        compactBody, fullBody, compactText: aiErrorReport, fullText: aiFullErrorReport,
+      });
+      renderStagingErrors(errors);
       patchInput.value = '';
       localStorage.removeItem('ghp_draft_patch');
       renderQueue();
-      showMsg(true, `导入成功！新增 ${newUnits.length} 块`);
+      if (finalPassed.length > 0) {
+        showMsg(false, `已入队 ${finalPassed.length} 块；另有 ${failedCandidates.length} 块失败已存入待修复列表`);
+      } else {
+        showMsg(false, `本次 ${failedCandidates.length} 个代码块均未通过校验，报错已存入待修复列表`);
+      }
     } catch (e) { showMsg(false, e.message); }
   };
 
@@ -593,6 +1064,28 @@
     const file = btn.getAttribute('data-file');
     if (act === 'del') {
       saveQueue(loadQueue().filter((u) => u.file !== file));
+      renderQueue();
+    } else if (act === 'preview') {
+=======
+  stgList.onclick = (e) => {
+    const batchBtn = e.target.closest('button[data-bact="del-batch"]');
+    if (batchBtn) {
+      const bid = batchBtn.getAttribute('data-batch-id');
+      if (!confirm('确认移除该导入批次的所有待提交代码块吗？')) return;
+      saveQueue(loadQueue().filter((u) => (u.batchId || u.batchLabel || 'legacy') !== bid));
+      renderQueue();
+      return;
+    }
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const act = btn.getAttribute('data-act');
+    const file = btn.getAttribute('data-file');
+    const bid = btn.getAttribute('data-batch-id') || '';
+    if (act === 'del') {
+      const kept = bid
+        ? loadQueue().filter((u) => !(u.file === file && (u.batchId || u.batchLabel || 'legacy') === bid))
+        : loadQueue().filter((u) => u.file !== file);
+      saveQueue(kept);
       renderQueue();
     } else if (act === 'preview') {
       const f = currentSim.fileSummaries.find((x) => x.file === file);
@@ -659,6 +1152,7 @@
   };
 
   renderQueue();
+  renderStagingErrors(loadErrors());
 })();
 </script>
 </body>
