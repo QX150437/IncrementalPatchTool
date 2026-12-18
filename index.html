@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
-<title>GitHub 增量补丁与版本工作台</title>
+<title>GitHub 补丁队列与版本工具</title>
 <script src="https://cdn.jsdelivr.net/npm/acorn@8.14.0/dist/acorn.min.js"></script>
 <style>
   :root { color-scheme: dark; --bg:#0d1017; --card:#161b26; --card2:#1c2230; --bd:#2b3347; --txt:#e2e8f0; --muted:#94a3b8; --acc:#6366f1; --ok:#10b981; --warn:#f59e0b; --err:#ef4444; }
@@ -13,13 +13,13 @@
   .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:9px; }
   .title { font-size:15.5px; font-weight:700; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
   .meta { font-size:11.5px; color:var(--muted); font-family:ui-monospace,monospace; word-break:break-all; line-height:1.5; }
-  .tabs { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:5px; }
+  .tabs { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:5px; }
   .tab-btn { padding:9px 6px; border-radius:8px; border:none; background:transparent; color:var(--muted); font-size:12.5px; font-weight:700; cursor:pointer; }
   .tab-btn.active { background:var(--acc); color:#fff; }
   .panel { display:none; flex-direction:column; gap:10px; }
   .panel.active { display:flex; }
   input[type='text'], input[type='password'], select { width:100%; border-radius:9px; border:1px solid var(--bd); background:#0a0c12; color:var(--txt); padding:8px 10px; font-size:13px; }
-  textarea { width:100%; min-height:150px; border-radius:10px; border:1px solid var(--bd); background:#0a0c12; color:var(--txt); padding:10px; font-family:ui-monospace,monospace; font-size:12.5px; line-height:1.45; resize:vertical; }
+  textarea { width:100%; min-height:140px; border-radius:10px; border:1px solid var(--bd); background:#0a0c12; color:var(--txt); padding:10px; font-family:ui-monospace,monospace; font-size:12.5px; line-height:1.45; resize:vertical; }
   .btns { display:flex; gap:7px; flex-wrap:wrap; align-items:center; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .row > .grow { flex:1; min-width:140px; }
@@ -45,7 +45,7 @@
   .stack-main { display:flex; flex-direction:column; gap:4px; min-width:0; flex:1; }
   .stack-file { font-family:ui-monospace,monospace; font-size:12.5px; font-weight:700; color:var(--txt); word-break:break-all; }
   .stack-sub { font-size:11.5px; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
-  .badge { padding:2px 8px; border-radius:99px; font-size:11px; font-weight:700; display:inline-block; }
+  .badge { padding:2px 8px; border-radius:99px; font-size:11px; font-weight:700; font-family:sans-serif; display:inline-block; }
   .badge.ok { background:rgba(16,185,129,0.2); color:#34d399; }
   .badge.err { background:rgba(239,68,68,0.2); color:#f87171; }
   .badge.info { background:rgba(99,102,241,0.22); color:#a5b4fc; }
@@ -55,12 +55,6 @@
   .rec-top { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
   .rec-id { font-family:ui-monospace,monospace; font-size:11.5px; color:var(--muted); }
   .rec-note { font-size:13.5px; font-weight:600; color:var(--txt); }
-  .log-list { background:#090b10; border:1px solid var(--bd); border-radius:10px; padding:8px; max-height:460px; overflow:auto; font-family:ui-monospace,monospace; font-size:11.5px; line-height:1.5; display:flex; flex-direction:column; gap:4px; }
-  .log-row { padding:3px 6px; border-radius:5px; word-break:break-all; white-space:pre-wrap; }
-  .log-row.INFO { color:#cbd5e1; }
-  .log-row.SUCCESS { color:#34d399; background:rgba(16,185,129,0.08); }
-  .log-row.WARN { color:#fcd34d; background:rgba(245,158,11,0.08); }
-  .log-row.ERROR { color:#fca5a5; background:rgba(239,68,68,0.12); }
   .empty { text-align:center; color:var(--muted); padding:20px 10px; font-size:13px; }
   .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,0.72); display:none; align-items:center; justify-content:center; padding:12px; z-index:99; }
   .modal-bg.show { display:flex; }
@@ -88,6 +82,8 @@
   .err-batch-list { display:flex; flex-direction:column; gap:8px; max-height:380px; overflow:auto; }
   .err-batch-card { border:1px solid rgba(239,68,68,0.45); border-radius:9px; background:rgba(15,18,28,0.75); padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
   .err-batch-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .cfg-grid { display:grid; grid-template-columns:1fr 1fr 110px; gap:7px; }
+  @media (max-width:600px) { .cfg-grid { grid-template-columns:1fr; } }
   button.is-loading { opacity:0.75; pointer-events:none; }
   button.is-loading::before { content:''; display:inline-block; width:11px; height:11px; margin-right:5px; border:2px solid currentColor; border-top-color:transparent; border-radius:50%; vertical-align:-1px; animation:tdpSpin 0.65s linear infinite; }
   @keyframes tdpSpin { to { transform:rotate(360deg); } }
@@ -97,31 +93,41 @@
 <div class="wrap">
   <div class="card">
     <div class="title">
-      <span>GitHub 增量补丁与版本工作台</span>
+      <span>GitHub 补丁队列与版本控制</span>
       <div class="btns">
-        <button type="button" id="btn-open-cfg">仓库设置</button>
         <button type="button" id="btn-open-pack" class="primary">打包代码发 AI</button>
-        <button type="button" id="btn-publish-main" class="warn">发布到 main</button>
+        <button type="button" id="btn-merge-main" class="warn">合并 dev → main</button>
+        <button type="button" id="btn-undo" class="danger">撤回最近提交</button>
       </div>
     </div>
-    <div class="meta" id="repo-status">未配置 GitHub 仓库，请点击右上角「仓库设置」</div>
-    <div class="meta" id="project-ver">项目版本：待连接</div>
+    <div class="cfg-grid">
+      <input type="password" id="cfg-token" placeholder="GitHub PAT (ghp_...)" autocomplete="off" />
+      <input type="text" id="cfg-repo" placeholder="仓库 (如: username/my-ext)" />
+      <input type="text" id="cfg-branch" placeholder="分支 (如: dev)" value="dev" />
+    </div>
+    <div class="row" style="justify-content:space-between;">
+      <div class="meta" id="conn-status">未连接仓库（请填写 Token、仓库与分支后点击连接）</div>
+      <div class="btns">
+        <button type="button" id="btn-connect" class="sm primary">连接 / 刷新仓库</button>
+      </div>
+    </div>
+    <div class="meta" id="project-ver">项目版本：待读取...</div>
   </div>
 
   <div id="msg-box" class="msg"></div>
 
   <div class="tabs">
     <button type="button" class="tab-btn active" data-tab="staging">待写文件 (<span id="tab-stg-count">0</span>)</button>
-    <button type="button" class="tab-btn" data-tab="records">Commit 历史 (<span id="tab-rec-count">0</span>)</button>
-    <button type="button" class="tab-btn" data-tab="logs">运行日志 (<span id="tab-log-count">0</span>)</button>
+    <button type="button" class="tab-btn" data-tab="records">提交记录 (<span id="tab-rec-count">0</span>)</button>
   </div>
 
   <div id="panel-staging" class="panel active">
     <div class="card">
       <div class="title"><span>1. 导入 AI 输出的 Diff（通过块自动入队，失败块生成修复指令）</span></div>
-      <textarea id="patch-input" placeholder="粘贴 AI 返回的 diff 内容（支持 FILE:/CREATE:/REWRITE:/DELETE: 或标准 diff 块）..."></textarea>
+      <textarea id="patch-input" placeholder="粘贴 AI 返回的 diff 内容（或直接点击下方「剪贴板直接导入」）..."></textarea>
       <div class="btns">
-        <button type="button" id="btn-paste">剪贴板粘贴</button>
+        <button type="button" id="btn-import-clip" class="ok">剪贴板直接导入</button>
+        <button type="button" id="btn-paste">粘贴到输入框</button>
         <button type="button" id="btn-clear-input">清空输入</button>
         <button type="button" id="btn-import" class="primary">+ 校验并导入队列</button>
       </div>
@@ -140,21 +146,21 @@
 
     <div class="card">
       <div class="title">
-        <span>2. 待提交汇总（目标分支：<code id="lbl-target-branch">dev</code>）</span>
+        <span>2. 待提交汇总（最新在最上）</span>
         <div class="seg-tabs">
           <button type="button" class="seg-tab active" id="btn-stg-mode-batch">按导入批次</button>
           <button type="button" class="seg-tab" id="btn-stg-mode-file">按文件合并</button>
         </div>
       </div>
-      <div id="stg-summary" class="summary-bar">加载中...</div>
+      <div id="stg-summary" class="summary-bar">请先连接 GitHub 仓库...</div>
       <div id="ver-sync-box" class="ver-sync-box" style="display:none;"></div>
       <div class="row">
-        <input type="text" id="ver-tag" style="width:160px;" placeholder="版本号 (可选)" />
+        <input type="text" id="ver-tag" style="width:160px;" placeholder="版本号 (自动同步)" />
         <input type="text" id="ver-note" class="grow" placeholder="本次 Commit 说明（可选）" />
       </div>
       <div class="btns">
         <button type="button" id="btn-commit" class="ok" disabled>原子提交到 GitHub</button>
-        <button type="button" id="btn-stg-recheck">从 GitHub 刷新校验</button>
+        <button type="button" id="btn-stg-recheck">重新校验</button>
         <button type="button" id="btn-stg-clear" class="danger">清空队列</button>
       </div>
       <div id="stg-files-view" style="display:flex;flex-direction:column;gap:7px;"></div>
@@ -165,75 +171,31 @@
     <div class="card">
       <div class="row">
         <input type="text" id="rec-search" class="grow" placeholder="按 Commit 信息或 SHA 筛选..." />
-        <button type="button" id="btn-rec-refresh">刷新</button>
-        <button type="button" id="btn-undo" class="danger">撤回最近 Commit</button>
+        <button type="button" id="btn-rec-refresh">刷新记录</button>
       </div>
       <div id="records-list" style="display:flex;flex-direction:column;gap:8px;"></div>
     </div>
   </div>
-
-  <div id="panel-logs" class="panel">
-    <div class="card">
-      <div class="row">
-        <select id="log-level" style="width:120px;">
-          <option value="ALL">全部级别</option>
-          <option value="INFO">INFO</option>
-          <option value="SUCCESS">SUCCESS</option>
-          <option value="WARN">WARN</option>
-          <option value="ERROR">ERROR</option>
-        </select>
-        <input type="text" id="log-search" class="grow" placeholder="搜索日志关键词..." />
-      </div>
-      <div class="btns">
-        <button type="button" id="btn-log-refresh">刷新</button>
-        <button type="button" id="btn-log-copy" class="primary">一键复制日志</button>
-        <button type="button" id="btn-log-clear" class="danger">清空日志</button>
-      </div>
-      <div id="log-list" class="log-list"></div>
-    </div>
-  </div>
 </div>
 
-<!-- 仓库配置弹窗 -->
-<div id="cfg-modal" class="modal-bg">
-  <div class="modal" style="max-width:520px;">
+<div id="detail-modal" class="modal-bg">
+  <div class="modal">
     <div class="modal-head">
-      <strong>GitHub 仓库与分支配置</strong>
-      <button type="button" class="sm" id="btn-cfg-close">关闭</button>
+      <strong id="detail-title">提交详情</strong>
+      <button type="button" class="sm" id="btn-detail-close">关闭</button>
     </div>
-    <div class="modal-body">
-      <div class="meta">配置仅保存在当前浏览器的 localStorage 中，不会上传到任何第三方服务器。</div>
-      <label class="meta">仓库地址 (格式：用户名/仓库名)</label>
-      <input type="text" id="cfg-repo" placeholder="例如：octocat/my-tavern-ext" />
-      <label class="meta">GitHub Personal Access Token (需 Contents 读写权限)</label>
-      <input type="password" id="cfg-token" placeholder="github_pat_... 或 ghp_..." />
-      <div class="row">
-        <div class="grow">
-          <label class="meta">日常开发分支 (默认 dev)</label>
-          <input type="text" id="cfg-dev-branch" placeholder="dev" />
-        </div>
-        <div class="grow">
-          <label class="meta">正式发布分支 (默认 main)</label>
-          <input type="text" id="cfg-main-branch" placeholder="main" />
-        </div>
-      </div>
-      <div class="btns" style="margin-top:6px;">
-        <button type="button" id="btn-cfg-save" class="primary">保存并测试连接</button>
-        <button type="button" id="btn-cfg-create-dev" class="warn">若无 dev 分支则从 main 创建</button>
-      </div>
-    </div>
+    <div id="detail-body" class="modal-body"></div>
   </div>
 </div>
 
-<!-- 预览弹窗 -->
 <div id="file-modal" class="modal-bg">
   <div class="modal">
     <div class="modal-head">
       <strong id="file-modal-title">文件内容</strong>
       <div class="btns">
-        <button type="button" class="sm" id="btn-file-mode-diff">Diff 视图</button>
-        <button type="button" class="sm" id="btn-file-mode-after">改后全文</button>
-        <button type="button" class="sm" id="btn-file-mode-units">代码块</button>
+        <button type="button" class="sm" id="btn-file-mode-diff" style="display:none;">Diff 视图</button>
+        <button type="button" class="sm" id="btn-file-mode-after" style="display:none;">改后全文</button>
+        <button type="button" class="sm" id="btn-file-mode-units" style="display:none;">代码块</button>
         <button type="button" class="sm primary" id="btn-file-copy">复制内容</button>
         <button type="button" class="sm" id="btn-file-close">关闭</button>
       </div>
@@ -246,26 +208,29 @@
   </div>
 </div>
 
-<!-- 打包弹窗 -->
 <div id="pack-modal" class="modal-bg">
   <div class="modal">
     <div class="modal-head">
-      <strong>打包仓库代码（用于新开 AI 对话）</strong>
+      <strong>一键打包项目代码（用于新开 AI 对话）</strong>
       <button type="button" class="sm" id="btn-pack-close">关闭</button>
     </div>
     <div class="modal-body">
       <div class="row">
-        <input type="text" id="pack-search" class="grow" placeholder="搜索文件名..." />
+        <input type="text" id="pack-search" class="grow" placeholder="搜索文件名（如 mvu、preset、AI_GUIDE）..." />
         <button type="button" class="sm" id="btn-pack-filter-excl">仅看默认不选 (0)</button>
       </div>
       <div class="btns">
         <button type="button" class="sm" id="btn-pack-all">全选</button>
         <button type="button" class="sm" id="btn-pack-none">全不选</button>
         <button type="button" class="sm" id="btn-pack-src">按默认勾选</button>
+        <button type="button" class="sm primary" id="btn-pack-index">仅选索引(AI_GUIDE+入口)</button>
         <button type="button" class="sm" id="btn-pack-invert">反选可见</button>
-        <button type="button" class="sm warn" id="btn-pack-save-excl">将未选设为默认不选</button>
       </div>
-      <div class="meta" id="pack-stats">加载中...</div>
+      <div class="btns" style="padding-top:2px;border-top:1px dashed var(--bd);">
+        <button type="button" class="sm warn" id="btn-pack-save-excl">将当前未选设为默认不选</button>
+        <button type="button" class="sm" id="btn-pack-reset-excl">重置默认规则</button>
+        <span id="pack-stats" class="meta" style="margin-left:auto;">加载中...</span>
+      </div>
       <div id="pack-file-list" class="pack-list"></div>
       <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
         <input type="checkbox" id="cb-pack-guide" style="width:15px;height:15px;accent-color:var(--acc);" />
@@ -279,75 +244,146 @@
   </div>
 </div>
 
-<!-- Commit 详情弹窗 -->
-<div id="detail-modal" class="modal-bg">
-  <div class="modal">
-    <div class="modal-head">
-      <strong id="detail-title">Commit 详情</strong>
-      <button type="button" class="sm" id="btn-detail-close">关闭</button>
-    </div>
-    <div id="detail-body" class="modal-body"></div>
-  </div>
-</div>
-
 <script>
 (function() {
-  const LS_KEY = 'gh_patcher_v1_';
-  const PACK_TEXT_EXTS = new Set(['.js','.mjs','.cjs','.ts','.jsx','.tsx','.css','.scss','.html','.json','.md','.txt','.sh','.yml','.yaml']);
-  const PACK_SKIP_NAMES = new Set(['package-lock.json','yarn.lock','pnpm-lock.yaml','LICENSE.md','LICENSE.txt']);
+  const BACKTICK = String.fromCharCode(96);
+  const PACK_IGNORE_DIRS = new Set(['.git', 'node_modules', '.td-patcher', 'dist', 'build', '.cache']);
+  const PACK_TEXT_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.jsx', '.tsx', '.css', '.scss', '.html', '.json', '.md', '.txt', '.sh']);
+  const PACK_BUILTIN_SKIP_NAMES = new Set(['types.txt', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'codebase_pack.txt', 'patcher.mjs', 'LICENSE.md', 'LICENSE.txt']);
 
-  // ---------- 本地存储与日志 ----------
-  function lsGet(k, def) {
-    try { const v = localStorage.getItem(LS_KEY + k); return v !== null ? JSON.parse(v) : def; } catch { return def; }
+  // ---------- 本地存储 Key ----------
+  const LS_PREFIX = 'ghp_patcher_v1_';
+  function lsGet(k, defVal) {
+    try { const v = localStorage.getItem(LS_PREFIX + k); return v !== null ? v : defVal; } catch { return defVal; }
   }
-  function lsSet(k, v) {
-    try { localStorage.setItem(LS_KEY + k, JSON.stringify(v)); } catch {}
+  function lsSet(k, val) {
+    try { if (val === '' || val === null || val === undefined) localStorage.removeItem(LS_PREFIX + k); else localStorage.setItem(LS_PREFIX + k, String(val)); } catch {}
+  }
+  function lsJsonGet(k, defVal) {
+    try { const v = localStorage.getItem(LS_PREFIX + k); return v ? JSON.parse(v) : defVal; } catch { return defVal; }
+  }
+  function lsJsonSet(k, obj) {
+    try { localStorage.setItem(LS_PREFIX + k, JSON.stringify(obj)); } catch {}
   }
 
-  let cfg = Object.assign({ repo: '', token: '', devBranch: 'dev', mainBranch: 'main', autoBump: false }, lsGet('cfg', {}));
-  let stagingItems = lsGet('staging', []);
-  let stagingErrors = lsGet('errors', []);
-  let packExcluded = lsGet('packExcluded', null);
-  let logs = lsGet('logs', []);
-  let fileCache = new Map(); // path -> { existed, content, sha }
-  let treeCache = [];
-  let headCommitSha = '';
+  function repoKeyPrefix() {
+    const repo = (cfgRepoInput.value || '').trim().toLowerCase();
+    const branch = (cfgBranchInput.value || 'dev').trim();
+    return (repo || 'default') + '@' + branch + '_';
+  }
+
+  // ---------- DOM 元素 ----------
+  const cfgTokenInput = document.getElementById('cfg-token');
+  const cfgRepoInput = document.getElementById('cfg-repo');
+  const cfgBranchInput = document.getElementById('cfg-branch');
+  const connStatus = document.getElementById('conn-status');
+  const projectVerEl = document.getElementById('project-ver');
+  const ta = document.getElementById('patch-input');
+  const msgBox = document.getElementById('msg-box');
+  const importErrBox = document.getElementById('import-err-box');
+  const importErrTitle = document.getElementById('import-err-title');
+  const importErrList = document.getElementById('import-err-list');
+  const stgSummary = document.getElementById('stg-summary');
+  const stgFilesView = document.getElementById('stg-files-view');
+  const btnCommit = document.getElementById('btn-commit');
+  const btnUndo = document.getElementById('btn-undo');
+  const verTagInput = document.getElementById('ver-tag');
+  const verNoteInput = document.getElementById('ver-note');
+  const verSyncBox = document.getElementById('ver-sync-box');
+  const recordsList = document.getElementById('records-list');
+  const detailModal = document.getElementById('detail-modal');
+  const detailBody = document.getElementById('detail-body');
+  const fileModal = document.getElementById('file-modal');
+  const fileModalContent = document.getElementById('file-modal-content');
+  const fileModalConflictBox = document.getElementById('file-modal-conflict-box');
+  const fileModalConflictText = document.getElementById('file-modal-conflict-text');
+  const btnFileDiff = document.getElementById('btn-file-mode-diff');
+  const btnFileAfter = document.getElementById('btn-file-mode-after');
+  const btnFileUnits = document.getElementById('btn-file-mode-units');
+  const fileModalUnits = document.getElementById('file-modal-units');
+  const cbPackGuide = document.getElementById('cb-pack-guide');
+  const packModal = document.getElementById('pack-modal');
+  const packFileList = document.getElementById('pack-file-list');
+  const packStats = document.getElementById('pack-stats');
+  const packSearchInput = document.getElementById('pack-search');
+
+  // ---------- 内存状态 ----------
+  let ghState = {
+    connected: false,
+    owner: '',
+    repo: '',
+    branch: 'dev',
+    headSha: '',
+    treeSha: '',
+    treeMap: new Map(),   // path -> { sha, size }
+    fileCache: new Map(), // path -> string (UTF-8 raw content)
+  };
+  let stagingState = { fileSummaries: [], batchGroups: [], totalCount: 0, fileCount: 0 };
   let stagingViewMode = 'batch';
   let packOnlyExcl = false;
-  let packFilesState = [];
-  let filePreviewState = { file: '', diffText: '', afterText: '', units: [], mode: 'diff' };
   let allCommits = [];
+  let pendingErrors = [];
+  let filePreviewState = { file: '', diffText: '', afterText: '', units: [], mode: 'diff' };
+  let packFilesState = [];
 
-  function fmtTime(d = new Date()) {
-    const p = (n, l = 2) => String(n).padStart(l, '0');
-    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-  }
-  function addLog(level, msg) {
-    logs.push({ time: fmtTime(), level: level.toUpperCase(), message: String(msg || '') });
-    if (logs.length > 500) logs = logs.slice(-400);
-    lsSet('logs', logs);
-    document.getElementById('tab-log-count').textContent = String(logs.length);
-  }
-  function genId(prefix) {
-    return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  }
+  // 初始化草稿与配置
+  cfgTokenInput.value = lsGet('token', '');
+  cfgRepoInput.value = lsGet('repo', '');
+  cfgBranchInput.value = lsGet('branch', 'dev');
+  ta.value = lsGet('draft_patch', '');
+  verTagInput.value = lsGet('draft_verTag', '');
+  verNoteInput.value = lsGet('draft_verNote', '');
+  cbPackGuide.checked = lsGet('packGuide', '1') === '1';
+
+  cfgTokenInput.addEventListener('change', () => lsSet('token', cfgTokenInput.value.trim()));
+  cfgRepoInput.addEventListener('change', () => lsSet('repo', cfgRepoInput.value.trim()));
+  cfgBranchInput.addEventListener('change', () => lsSet('branch', cfgBranchInput.value.trim() || 'dev'));
+  ta.addEventListener('input', () => lsSet('draft_patch', ta.value));
+  verTagInput.addEventListener('input', () => lsSet('draft_verTag', verTagInput.value));
+  verNoteInput.addEventListener('input', () => lsSet('draft_verNote', verNoteInput.value));
+  cbPackGuide.addEventListener('change', () => lsSet('packGuide', cbPackGuide.checked ? '1' : '0'));
+
+  // ---------- 工具函数 ----------
   function esc(s) {
     return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   }
-  function normalizeLF(t) { return String(t || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n'); }
-  function stripBackticks(s) {
-    let o = String(s || '').trim();
-    if (o.length >= 2 && o.startsWith('`') && o.endsWith('`')) o = o.slice(1, -1).trim();
-    return o;
+  function formatLocalTime(date = new Date()) {
+    const pad = (n, len = 2) => String(n).padStart(len, '0');
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' +
+      pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
   }
-  function sanitizePath(p) {
-    const clean = stripBackticks(p).replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!clean || clean.includes('..')) throw new Error('无效文件路径: ' + p);
-    return clean;
+  function generateId(prefix = '') {
+    const rand = Math.random().toString(16).slice(2, 6);
+    return (prefix ? prefix + '-' : '') + Date.now().toString(36) + '-' + rand;
+  }
+  function normalizeLF(text) {
+    return String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  }
+  function stripSurroundingBackticks(s) {
+    let out = String(s || '').trim();
+    if (out.length >= 2 && out.startsWith(BACKTICK) && out.endsWith(BACKTICK)) out = out.slice(1, -1).trim();
+    return out;
+  }
+  function resolveSafePath(relPath) {
+    let clean = stripSurroundingBackticks(relPath).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!clean) throw new Error('文件路径为空');
+    const parts = clean.split('/').filter(Boolean);
+    if (parts.some(p => p === '..' || p === '.')) throw new Error('非法路径: ' + clean);
+    return { rel: parts.join('/') };
+  }
+  function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function base64ToUtf8(b64) {
+    const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
   }
 
-  // ---------- UI 提示 ----------
-  const msgBox = document.getElementById('msg-box');
   let msgTimer = null;
   function showMsg(ok, text) {
     if (msgTimer) clearTimeout(msgTimer);
@@ -355,7 +391,7 @@
     msgBox.textContent = text;
     msgTimer = setTimeout(() => msgBox.classList.remove('show'), ok ? 3800 : 6500);
   }
-  msgBox.onclick = () => msgBox.classList.remove('show');
+  msgBox.onclick = () => { if (msgTimer) clearTimeout(msgTimer); msgBox.classList.remove('show'); };
 
   function copyText(text, label) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -370,130 +406,276 @@
     catch { showMsg(false, '复制失败，请手动长按选择复制'); }
     document.body.removeChild(tmp);
   }
-  function withLoading(btn, text, fn) {
-    if (!btn) return Promise.resolve().then(fn);
+  function withBtnLoading(btn, text, taskFn) {
+    if (!btn) return Promise.resolve().then(taskFn);
     if (btn.classList.contains('is-loading')) return Promise.resolve();
-    const orig = btn.textContent, origDis = btn.disabled;
-    btn.classList.add('is-loading'); btn.disabled = true;
+    const origText = btn.textContent;
+    const origDisabled = btn.disabled;
+    btn.classList.add('is-loading');
+    btn.disabled = true;
     if (text) btn.textContent = text;
-    const done = () => { if (btn.isConnected) { btn.classList.remove('is-loading'); btn.textContent = orig; btn.disabled = origDis; } };
-    return Promise.resolve().then(fn).then(r => { done(); return r; }, e => { done(); throw e; });
+    const restore = () => {
+      if (btn.isConnected) {
+        btn.classList.remove('is-loading');
+        btn.textContent = origText;
+        btn.disabled = origDisabled;
+      }
+    };
+    return Promise.resolve().then(taskFn).then(res => { restore(); return res; }, err => { restore(); throw err; });
   }
 
   // ---------- GitHub API 封装 ----------
   async function ghApi(path, opts = {}) {
-    if (!cfg.repo || !cfg.token) throw new Error('请先配置 GitHub 仓库与 Token');
-    const url = `https://api.github.com/repos/${cfg.repo}${path}`;
-    const headers = Object.assign({
-      'Authorization': `Bearer ${cfg.token}`,
-      'Accept': 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28'
-    }, opts.headers || {});
-    const res = await fetch(url, {
+    const token = cfgTokenInput.value.trim();
+    if (!token) throw new Error('请先填写 GitHub PAT Token');
+    const res = await fetch('https://api.github.com' + path, {
       method: opts.method || 'GET',
-      headers,
+      cache: 'no-store',
+      headers: {
+        'Authorization': 'Bearer ' + token,
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(opts.body ? { 'Content-Type': 'application/json' } : {})
+      },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
-      cache: 'no-store'
     });
-    if (opts.raw) {
-      if (res.status === 404) return null;
-      if (!res.ok) throw new Error(`GitHub API ${res.status}: ${await res.text()}`);
-      return await res.text();
+    const text = await res.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch {}
+    if (!res.ok) {
+      throw new Error((data && data.message) ? ('GitHub API (' + res.status + '): ' + data.message) : ('HTTP ' + res.status));
     }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.message || `GitHub API 错误 (${res.status})`);
     return data;
   }
 
-  async function syncBranchTree() {
-    if (!cfg.repo || !cfg.token) return false;
-    const branch = cfg.devBranch || 'dev';
-    const refData = await ghApi(`/git/ref/heads/${encodeURIComponent(branch)}`);
-    headCommitSha = refData.object.sha;
-    const commitData = await ghApi(`/git/commits/${headCommitSha}`);
-    const treeData = await ghApi(`/git/trees/${commitData.tree.sha}?recursive=1`);
-    treeCache = (treeData.tree || []).filter(t => t.type === 'blob');
-    fileCache.clear();
-    document.getElementById('repo-status').textContent = `已连接：${cfg.repo} | 开发分支：${branch} (${headCommitSha.slice(0,7)}) | 文件数：${treeCache.length}`;
-    document.getElementById('lbl-target-branch').textContent = branch;
-    return true;
+  function parseRepoConfig() {
+    const raw = cfgRepoInput.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
+    const parts = raw.split('/').filter(Boolean);
+    if (parts.length !== 2) throw new Error('仓库格式应为 用户名/仓库名');
+    const branch = cfgBranchInput.value.trim() || 'dev';
+    return { owner: parts[0], repo: parts[1], branch };
   }
 
-  async function fetchRemoteFile(relPath) {
-    if (fileCache.has(relPath)) return fileCache.get(relPath);
-    const branch = cfg.devBranch || 'dev';
-    const inTree = treeCache.find(t => t.path === relPath);
-    if (!inTree) {
-      const info = { existed: false, content: '' };
-      fileCache.set(relPath, info);
-      return info;
+  async function connectRepo() {
+    const { owner, repo, branch } = parseRepoConfig();
+    lsSet('token', cfgTokenInput.value.trim());
+    lsSet('repo', owner + '/' + repo);
+    lsSet('branch', branch);
+
+    const ref = await ghApi(`/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
+    const headSha = ref.object.sha;
+    const commit = await ghApi(`/repos/${owner}/${repo}/git/commits/${headSha}`);
+    const treeSha = commit.tree.sha;
+    const treeData = await ghApi(`/repos/${owner}/${repo}/git/trees/${treeSha}?recursive=1`);
+
+    const treeMap = new Map();
+    for (const item of (treeData.tree || [])) {
+      if (item.type === 'blob') treeMap.set(item.path, { sha: item.sha, size: item.size || 0 });
     }
-    const raw = await ghApi(`/contents/${relPath.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(branch)}`, {
-      raw: true,
-      headers: { 'Accept': 'application/vnd.github.raw+json' }
-    });
-    const info = raw === null ? { existed: false, content: '' } : { existed: true, content: raw };
-    fileCache.set(relPath, info);
-    return info;
+
+    ghState = { connected: true, owner, repo, branch, headSha, treeSha, treeMap, fileCache: new Map() };
+    connStatus.textContent = `已连接：${owner}/${repo} [${branch}] · HEAD ${headSha.slice(0, 7)} (${treeMap.size} 个文件)`;
+    await ensureFilesLoaded(['manifest.json', 'package.json', 'src/utils.js', 'CHANGELOG.md']);
+    await loadStaging();
   }
 
-  async function preloadFilesForUnits(units) {
-    const paths = new Set(units.map(u => u.file));
-    ['manifest.json', 'package.json', 'src/utils.js'].forEach(p => {
-      if (treeCache.some(t => t.path === p)) paths.add(p);
-    });
-    await Promise.all(Array.from(paths).map(p => fetchRemoteFile(p)));
+  async function ensureFilesLoaded(paths) {
+    if (!ghState.connected) return;
+    const need = [...new Set(paths)].filter(p => ghState.treeMap.has(p) && !ghState.fileCache.has(p));
+    if (need.length === 0) return;
+    await Promise.all(need.map(async (p) => {
+      const info = ghState.treeMap.get(p);
+      const blob = await ghApi(`/repos/${ghState.owner}/${ghState.repo}/git/blobs/${info.sha}`);
+      const content = blob.encoding === 'base64' ? base64ToUtf8(blob.content) : String(blob.content || '');
+      ghState.fileCache.set(p, content);
+    }));
   }
 
-  // ---------- 补丁解析与模拟引擎 ----------
-  function isPatchDirectiveLine(t) { return /^(?:FILE|CREATE|REWRITE|DELETE|修改文件|新建文件|覆盖文件|删除文件)\s*[:：]/i.test(t); }
-  function isNextMarker(lines, idx) {
+  // ---------- 本地队列与元数据 ----------
+  function loadMeta() {
+    return lsJsonGet(repoKeyPrefix() + 'meta', { nextVersionSeq: 1, nextBatchSeq: 1, autoBumpProjectVersion: false });
+  }
+  function saveMeta(m) { lsJsonSet(repoKeyPrefix() + 'meta', m); }
+  function loadStagingItems() { return lsJsonGet(repoKeyPrefix() + 'staging', []); }
+  function saveStagingItems(items) { lsJsonSet(repoKeyPrefix() + 'staging', items); }
+  function loadStagingErrors() { return lsJsonGet(repoKeyPrefix() + 'errors', []); }
+  function saveStagingErrors(errs) { lsJsonSet(repoKeyPrefix() + 'errors', errs); }
+
+  function appendStagingErrorEntry(entry) {
+    const errors = loadStagingErrors();
+    const maxSeq = errors.reduce((mx, e) => Math.max(mx, Number(e.seq || 0)), 0);
+    errors.push({
+      id: generateId('err'),
+      seq: maxSeq + 1,
+      createdAtText: formatLocalTime(new Date()),
+      addedCount: Number(entry.addedCount || 0),
+      failedCount: Number(entry.failedCount || 1),
+      compactBody: String(entry.compactBody || entry.compactText || ''),
+      fullBody: String(entry.fullBody || entry.fullText || ''),
+      compactText: String(entry.compactText || ''),
+      fullText: String(entry.fullText || entry.compactText || ''),
+    });
+    saveStagingErrors(errors);
+    return errors;
+  }
+
+  function consumeNextBatchInfo() {
+    const meta = loadMeta();
+    const seq = meta.nextBatchSeq || 1;
+    meta.nextBatchSeq = seq + 1;
+    saveMeta(meta);
+    const now = new Date();
+    return { batchId: generateId('b'), batchLabel: '导入 #' + seq, importedAt: now.toISOString(), importedAtText: formatLocalTime(now) };
+  }
+
+  function consumeNextVersionTag(customTag, fallbackTag = '') {
+    const meta = loadMeta();
+    const seq = meta.nextVersionSeq || 1;
+    meta.nextVersionSeq = seq + 1;
+    saveMeta(meta);
+    return String(customTag || '').trim() || String(fallbackTag || '').trim() || ('v' + seq);
+  }
+
+  // ---------- 版本读取与自动递增 ----------
+  function readManifestVersionFromText(text) {
+    try {
+      const obj = JSON.parse(String(text || '{}'));
+      if (obj && typeof obj.version === 'string' && obj.version.trim()) return obj.version.trim().replace(/^v/i, '');
+    } catch {}
+    return '';
+  }
+  function readUtilsVersionFromText(text) {
+    const m = String(text || '').match(/export\s+const\s+APP_VERSION\s*=\s*['"]v?([^'"]+)['"]/);
+    return m ? m[1].trim() : '';
+  }
+  function bumpPatchSemver(ver) {
+    const m = String(ver || '').trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)(.*)$/);
+    return m ? (m[1] + '.' + m[2] + '.' + (Number(m[3]) + 1)) : '';
+  }
+  function extractChangelogNote(beforeText, afterText) {
+    const beforeSet = new Set(normalizeLF(beforeText || '').split('\n').map(l => l.trim()));
+    const bullets = [];
+    for (const line of normalizeLF(afterText || '').split('\n')) {
+      const t = line.trim();
+      if (!t || beforeSet.has(t)) continue;
+      if (/^[-*]\s+/.test(t) && !/^\*\*v?\d+\.\d+\.\d+/.test(t.replace(/^[-*]\s+/, ''))) {
+        bullets.push(t.replace(/^[-*]\s+/, '').replace(/\*\*/g, '').replace(/`/g, ''));
+        if (bullets.length >= 3) break;
+      }
+    }
+    if (!bullets.length) return '';
+    const joined = bullets.join('；');
+    return joined.length > 140 ? joined.slice(0, 137) + '...' : joined;
+  }
+
+  function readProjectVersionInfo(fileSummaries = []) {
+    let diskVersion = '';
+    if (ghState.fileCache.has('manifest.json')) diskVersion = readManifestVersionFromText(ghState.fileCache.get('manifest.json'));
+    else if (ghState.fileCache.has('package.json')) diskVersion = readManifestVersionFromText(ghState.fileCache.get('package.json'));
+
+    let stagedVersion = '';
+    const stagedManifest = fileSummaries.find(f => f.file === 'manifest.json' && f.existedAfter);
+    if (stagedManifest) stagedVersion = readManifestVersionFromText(stagedManifest.rawAfter);
+    else {
+      const stagedUtils = fileSummaries.find(f => f.file === 'src/utils.js' && f.existedAfter);
+      if (stagedUtils) stagedVersion = readUtilsVersionFromText(stagedUtils.rawAfter);
+    }
+
+    const stagedBumped = Boolean(stagedVersion && stagedVersion !== diskVersion);
+    const nextPatch = diskVersion ? bumpPatchSemver(diskVersion) : '';
+    const meta = loadMeta();
+    const autoBumpPref = Boolean(meta.autoBumpProjectVersion);
+    const seq = meta.nextVersionSeq || 1;
+    let suggestedTag = 'v' + seq;
+    if (stagedBumped) suggestedTag = 'v' + stagedVersion;
+    else if (autoBumpPref && nextPatch) suggestedTag = 'v' + nextPatch;
+    else if (diskVersion) suggestedTag = 'v' + diskVersion + '-r' + seq;
+
+    let suggestedNote = '';
+    const clSum = fileSummaries.find(f => f.file === 'CHANGELOG.md' && f.existedAfter);
+    if (clSum) suggestedNote = extractChangelogNote(clSum.existedBefore ? clSum.rawBefore : '', clSum.rawAfter);
+
+    return { diskVersion, stagedVersion, stagedBumped, nextPatch, autoBumpPref, suggestedTag, suggestedNote };
+  }
+
+  function applyAutoBumpTargets(targets, nextVer) {
+    const cleanNext = String(nextVer || '').trim().replace(/^v/i, '');
+    if (!cleanNext) return;
+    const upsertTarget = (relFile, transformFn) => {
+      const idx = targets.findIndex(t => t.file === relFile);
+      let raw = '';
+      if (idx >= 0) {
+        if (!targets[idx].existedAfter) return;
+        raw = String(targets[idx].rawAfter || '');
+      } else {
+        if (!ghState.fileCache.has(relFile)) return;
+        raw = ghState.fileCache.get(relFile);
+      }
+      const nextRaw = transformFn(raw);
+      if (nextRaw && nextRaw !== raw) {
+        if (idx >= 0) targets[idx].rawAfter = nextRaw;
+        else targets.push({ file: relFile, existedAfter: true, rawAfter: nextRaw });
+      }
+    };
+    upsertTarget('manifest.json', raw => raw.replace(/("version"\s*:\s*")([^"]+)(")/, '$1' + cleanNext + '$3'));
+    upsertTarget('src/utils.js', raw => raw.replace(/(export\s+const\s+APP_VERSION\s*=\s*['"])v?([^'"]+)(['"])/, '$1v' + cleanNext + '$3'));
+  }
+
+  // ---------- 补丁解析与三层模糊匹配 ----------
+  function isPatchDirectiveLine(trimmedLine) {
+    return /^(?:FILE|CREATE|REWRITE|DELETE|修改文件|新建文件|覆盖文件|删除文件)\s*[:：]/i.test(trimmedLine);
+  }
+  function isNextNonEmptyMarker(lines, idx) {
     for (let k = idx + 1; k < lines.length; k++) {
       const t = lines[k].trim();
-      if (t) return t === '<<<<<<< SEARCH' || t === '<<<<<<< CONTENT';
+      if (!t) continue;
+      return t === '<<<<<<< SEARCH' || t === '<<<<<<< CONTENT';
     }
     return false;
   }
 
   function parseUnifiedDiff(rawText) {
-    const lines = normalizeLF(rawText).split('\n'), ops = [];
+    const lines = normalizeLF(rawText).split('\n');
+    const ops = [];
     let i = 0;
-    const cleanP = r => {
-      let p = stripBackticks(r).split('\t')[0].trim();
+    const cleanDiffPath = (raw) => {
+      let p = stripSurroundingBackticks(raw).split('\t')[0].trim();
       if (p.startsWith('"') && p.endsWith('"')) p = p.slice(1, -1);
       if (p === '/dev/null') return '/dev/null';
-      return (p.startsWith('a/') || p.startsWith('b/')) ? p.slice(2) : p;
+      if (p.startsWith('a/') || p.startsWith('b/')) p = p.slice(2);
+      return p;
     };
     while (i < lines.length) {
-      if (lines[i].startsWith('--- ') && i + 1 < lines.length && lines[i+1].startsWith('+++ ')) {
-        const oldP = cleanP(lines[i].slice(4)), newP = cleanP(lines[i+1].slice(4));
+      if (lines[i].startsWith('--- ') && i + 1 < lines.length && lines[i + 1].startsWith('+++ ')) {
+        const oldPath = cleanDiffPath(lines[i].slice(4));
+        const newPath = cleanDiffPath(lines[i + 1].slice(4));
         i += 2;
-        const blocks = [], created = [];
+        const blocks = [], createdLines = [];
         while (i < lines.length) {
           const cur = lines[i];
-          if (cur.startsWith('diff --git ') || (cur.startsWith('--- ') && lines[i+1]?.startsWith('+++ '))) break;
+          if (cur.startsWith('diff --git ') || (cur.startsWith('--- ') && i + 1 < lines.length && lines[i + 1].startsWith('+++ '))) break;
           if (cur.startsWith('@@ ')) {
             i++;
-            const sL = [], rL = [];
+            const searchLines = [], replaceLines = [];
             while (i < lines.length) {
               const hl = lines[i];
-              if (hl.startsWith('@@ ') || hl.startsWith('diff --git ') || (hl.startsWith('--- ') && lines[i+1]?.startsWith('+++ '))) break;
+              if (hl.startsWith('@@ ') || hl.startsWith('diff --git ') || (hl.startsWith('--- ') && i + 1 < lines.length && lines[i + 1].startsWith('+++ '))) break;
               if (hl.startsWith('\\ No newline')) { i++; continue; }
-              if (hl.startsWith(' ')) { sL.push(hl.slice(1)); rL.push(hl.slice(1)); }
-              else if (hl.startsWith('-')) sL.push(hl.slice(1));
-              else if (hl.startsWith('+')) { rL.push(hl.slice(1)); created.push(hl.slice(1)); }
-              else if (hl === '' && i < lines.length - 1) break;
+              if (hl.startsWith(' ')) { const s = hl.slice(1); searchLines.push(s); replaceLines.push(s); }
+              else if (hl.startsWith('-')) searchLines.push(hl.slice(1));
+              else if (hl.startsWith('+')) { const s = hl.slice(1); replaceLines.push(s); createdLines.push(s); }
+              else if (hl === '') { if (i < lines.length - 1) break; }
               else break;
               i++;
             }
-            if (sL.length || rL.length) blocks.push({ search: sL.join('\n'), replace: rL.join('\n') });
+            if (searchLines.length > 0 || replaceLines.length > 0) blocks.push({ search: searchLines.join('\n'), replace: replaceLines.join('\n') });
             continue;
           }
           i++;
         }
-        if (oldP === '/dev/null' && newP !== '/dev/null') ops.push({ action: 'create', file: newP, content: created.join('\n') });
-        else if (newP === '/dev/null' && oldP !== '/dev/null') ops.push({ action: 'delete', file: oldP });
-        else if (newP !== '/dev/null' && blocks.length) ops.push({ action: 'modify', file: newP, blocks });
+        if (oldPath === '/dev/null' && newPath !== '/dev/null') ops.push({ action: 'create', file: newPath, content: createdLines.join('\n') });
+        else if (newPath === '/dev/null' && oldPath !== '/dev/null') ops.push({ action: 'delete', file: oldPath });
+        else if (newPath !== '/dev/null' && blocks.length > 0) ops.push({ action: 'modify', file: newPath, blocks });
         continue;
       }
       i++;
@@ -502,849 +684,1167 @@
   }
 
   function parsePatchToUnits(rawText) {
-    const lines = normalizeLF(rawText).split('\n'), ops = [];
+    const lines = normalizeLF(rawText).split('\n');
+    const ops = [];
     let i = 0;
     while (i < lines.length) {
       const line = lines[i].trim();
-      const fm = line.match(/^(?:FILE|修改文件)\s*[:：]\s*(.+)$/i);
-      if (fm) {
-        const fp = stripBackticks(fm[1]), blocks = []; i++;
+      const fileMatch = line.match(/^(?:FILE|修改文件)\s*[:：]\s*(.+)$/i);
+      if (fileMatch) {
+        const filePath = stripSurroundingBackticks(fileMatch[1]);
+        const blocks = [];
+        i++;
         while (i < lines.length) {
           const cur = lines[i].trim();
           if (isPatchDirectiveLine(cur)) break;
-          if (cur === '>>>>>>> REPLACE' || cur === '=======') throw new Error(`文件 ${fp} 第 ${i+1} 行存在多余标记: ${cur}`);
+          if (cur === '>>>>>>> REPLACE' || cur === '=======') throw new Error('文件 ' + filePath + ' 第 ' + (i + 1) + ' 行存在未配对标记: ' + cur);
           if (cur === '<<<<<<< SEARCH') {
-            const sLine = i + 1; i++; const sL = [];
+            const searchStartLine = i + 1; i++;
+            const searchLines = [];
             while (i < lines.length && lines[i].trim() !== '=======') {
-              const it = lines[i].trim();
-              if (it === '<<<<<<< SEARCH' || it === '>>>>>>> REPLACE' || (isPatchDirectiveLine(it) && isNextMarker(lines, i))) {
-                throw new Error(`文件 ${fp} 第 ${sLine} 行的 SEARCH 块未闭合`);
-              }
-              sL.push(lines[i]); i++;
+              const innerTrim = lines[i].trim();
+              if (innerTrim === '<<<<<<< SEARCH' || innerTrim === '>>>>>>> REPLACE') throw new Error('文件 ' + filePath + ' 第 ' + searchStartLine + ' 行 SEARCH 块未闭合');
+              if (isPatchDirectiveLine(innerTrim) && isNextNonEmptyMarker(lines, i)) throw new Error('文件 ' + filePath + ' 第 ' + searchStartLine + ' 行 SEARCH 块未闭合');
+              searchLines.push(lines[i]); i++;
             }
-            if (i >= lines.length) throw new Error(`文件 ${fp} 第 ${sLine} 行缺少 =======`);
-            const sepLine = i + 1; i++; const rL = [];
+            if (i >= lines.length) throw new Error('文件 ' + filePath + ' 第 ' + searchStartLine + ' 行 SEARCH 块缺少 =======');
+            const sepLine = i + 1; i++;
+            const replaceLines = [];
             while (i < lines.length && lines[i].trim() !== '>>>>>>> REPLACE') {
-              const it = lines[i].trim();
-              if (it === '<<<<<<< SEARCH' || it === '<<<<<<< CONTENT' || (isPatchDirectiveLine(it) && isNextMarker(lines, i))) {
-                throw new Error(`文件 ${fp} 第 ${sepLine} 行缺少 >>>>>>> REPLACE`);
-              }
-              rL.push(lines[i]); i++;
+              const innerTrim = lines[i].trim();
+              if (innerTrim === '<<<<<<< SEARCH' || innerTrim === '<<<<<<< CONTENT') throw new Error('文件 ' + filePath + ' 第 ' + sepLine + ' 行 REPLACE 块缺少 >>>>>>> REPLACE');
+              if (isPatchDirectiveLine(innerTrim) && isNextNonEmptyMarker(lines, i)) throw new Error('文件 ' + filePath + ' 第 ' + sepLine + ' 行 REPLACE 块缺少 >>>>>>> REPLACE');
+              replaceLines.push(lines[i]); i++;
             }
-            if (i >= lines.length) throw new Error(`文件 ${fp} 第 ${sepLine} 行缺少 >>>>>>> REPLACE`);
-            blocks.push({ search: sL.join('\n'), replace: rL.join('\n') });
+            if (i >= lines.length) throw new Error('文件 ' + filePath + ' 第 ' + sepLine + ' 行 REPLACE 块缺少 >>>>>>> REPLACE');
+            blocks.push({ search: searchLines.join('\n'), replace: replaceLines.join('\n') });
           }
           i++;
         }
-        if (!blocks.length) throw new Error(`文件 ${fp} 下未找到有效的 SEARCH 块`);
-        ops.push({ action: 'modify', file: fp, blocks });
+        if (blocks.length === 0) throw new Error('文件 ' + filePath + ' 下未找到有效的 <<<<<<< SEARCH 块');
+        ops.push({ action: 'modify', file: filePath, blocks });
         continue;
       }
-      const cm = line.match(/^(?:CREATE|REWRITE|新建文件|覆盖文件)\s*[:：]\s*(.+)$/i);
-      if (cm) {
-        const fp = stripBackticks(cm[1]), isRewrite = /^(?:REWRITE|覆盖文件)/i.test(line); i++;
+
+      const createMatch = line.match(/^(?:CREATE|REWRITE|新建文件|覆盖文件)\s*[:：]\s*(.+)$/i);
+      if (createMatch) {
+        const filePath = stripSurroundingBackticks(createMatch[1]);
+        const isRewrite = /^(?:REWRITE|覆盖文件)/i.test(line);
+        i++;
         while (i < lines.length && lines[i].trim() !== '<<<<<<< CONTENT') {
           if (isPatchDirectiveLine(lines[i].trim())) break;
           i++;
         }
-        if (i >= lines.length || lines[i].trim() !== '<<<<<<< CONTENT') throw new Error(`${fp} 缺少 <<<<<<< CONTENT`);
-        i++; const cL = [];
+        if (i >= lines.length || lines[i].trim() !== '<<<<<<< CONTENT') throw new Error((isRewrite ? '覆盖文件 ' : '新建文件 ') + filePath + ' 缺少 <<<<<<< CONTENT');
+        const contentStartLine = i + 1; i++;
+        const contentLines = [];
         while (i < lines.length && lines[i].trim() !== '>>>>>>> END') {
-          if (isPatchDirectiveLine(lines[i].trim()) && isNextMarker(lines, i)) throw new Error(`${fp} 缺少 >>>>>>> END`);
-          cL.push(lines[i]); i++;
+          if (isPatchDirectiveLine(lines[i].trim()) && isNextNonEmptyMarker(lines, i)) throw new Error(filePath + ' 第 ' + contentStartLine + ' 行缺少 >>>>>>> END');
+          contentLines.push(lines[i]); i++;
         }
-        if (i >= lines.length) throw new Error(`${fp} 缺少 >>>>>>> END`);
-        ops.push({ action: 'create', isRewrite, file: fp, content: cL.join('\n') });
-        i++; continue;
+        if (i >= lines.length) throw new Error(filePath + ' 缺少 >>>>>>> END');
+        ops.push({ action: 'create', isRewrite, file: filePath, content: contentLines.join('\n') });
+        i++;
+        continue;
       }
-      const dm = line.match(/^(?:DELETE|删除文件)\s*[:：]\s*(.+)$/i);
-      if (dm) { ops.push({ action: 'delete', file: stripBackticks(dm[1]) }); i++; continue; }
+
+      const delMatch = line.match(/^(?:DELETE|删除文件)\s*[:：]\s*(.+)$/i);
+      if (delMatch) {
+        ops.push({ action: 'delete', file: stripSurroundingBackticks(delMatch[1]) });
+        i++;
+        continue;
+      }
       i++;
     }
-    const finalOps = ops.length ? ops : parseUnifiedDiff(rawText);
-    if (!finalOps.length) throw new Error('未识别到有效补丁块（支持 FILE:/CREATE:/REWRITE:/DELETE: 或 Unified Diff）');
+
+    const finalOps = ops.length > 0 ? ops : parseUnifiedDiff(rawText);
+    if (finalOps.length === 0) throw new Error('未识别到有效的补丁块（支持 FILE:/CREATE:/REWRITE:/DELETE: 或 Unified Diff）');
+
     const units = [];
     for (const op of finalOps) {
-      const rel = sanitizePath(op.file);
-      if (op.action === 'modify') op.blocks.forEach(b => units.push({ action: 'modify', file: rel, search: b.search, replace: b.replace }));
-      else if (op.action === 'create') units.push({ action: 'create', isRewrite: !!op.isRewrite, file: rel, content: op.content });
+      const { rel } = resolveSafePath(op.file);
+      if (op.action === 'modify') op.blocks.forEach(blk => units.push({ action: 'modify', file: rel, search: blk.search, replace: blk.replace }));
+      else if (op.action === 'create') units.push({ action: 'create', isRewrite: Boolean(op.isRewrite), file: rel, content: op.content });
       else if (op.action === 'delete') units.push({ action: 'delete', file: rel });
     }
     return units;
   }
 
-  function findBlockPositions(text, search) {
-    if (!search) return [];
-    const posList = [];
-    let pos = text.indexOf(search);
-    while (pos !== -1) { posList.push({ start: pos, end: pos + search.length, fuzzyMode: '', indentDelta: 0 }); pos = text.indexOf(search, pos + 1); }
-    if (posList.length) return posList;
-
-    const tL = text.split('\n'), sL = search.split('\n');
-    if (sL.length > tL.length) return [];
-    const trimR = s => s.replace(/[ \t]+$/, '');
-    const offsets = []; let off = 0;
-    for (let k = 0; k < tL.length; k++) { offsets.push(off); off += tL[k].length + 1; }
-
-    for (let r = 0; r <= tL.length - sL.length; r++) {
-      let ok = true;
-      for (let c = 0; c < sL.length; c++) if (trimR(tL[r+c]) !== trimR(sL[c])) { ok = false; break; }
-      if (ok) posList.push({ start: offsets[r], end: offsets[r+sL.length-1] + tL[r+sL.length-1].length, fuzzyMode: '忽略行尾空格', indentDelta: 0 });
+  function adjustReplacementIndent(replaceText, indentDelta) {
+    if (!indentDelta) return replaceText;
+    const lines = String(replaceText || '').split('\n');
+    if (indentDelta > 0) {
+      const pad = ' '.repeat(indentDelta);
+      return lines.map(l => (l.trim().length > 0 ? pad + l : '')).join('\n');
     }
-    if (posList.length) return posList;
+    const dropRe = new RegExp('^ {0,' + (-indentDelta) + '}');
+    return lines.map(l => (l.trim().length > 0 ? l.replace(dropRe, '') : '')).join('\n');
+  }
 
-    if (sL.filter(l => l.trim()).length >= 2 || search.replace(/\s+/g, '').length >= 24) {
-      const hits = [];
-      for (let r = 0; r <= tL.length - sL.length; r++) {
+  function findBlockPositions(text, search) {
+    const positions = [];
+    if (!search) return positions;
+    let pos = text.indexOf(search);
+    while (pos !== -1) {
+      positions.push({ start: pos, end: pos + search.length, fuzzyMode: '', indentDelta: 0 });
+      pos = text.indexOf(search, pos + 1);
+    }
+    if (positions.length > 0) return positions;
+
+    const textLines = text.split('\n');
+    const searchLines = search.split('\n');
+    if (searchLines.length > textLines.length) return [];
+
+    const trimR = s => s.replace(/[ \t]+$/, '');
+    const lineOffsets = [];
+    let offset = 0;
+    for (let k = 0; k < textLines.length; k++) { lineOffsets.push(offset); offset += textLines[k].length + 1; }
+
+    for (let r = 0; r <= textLines.length - searchLines.length; r++) {
+      let ok = true;
+      for (let c = 0; c < searchLines.length; c++) {
+        if (trimR(textLines[r + c]) !== trimR(searchLines[c])) { ok = false; break; }
+      }
+      if (ok) {
+        const lastIdx = r + searchLines.length - 1;
+        positions.push({ start: lineOffsets[r], end: lineOffsets[lastIdx] + textLines[lastIdx].length, fuzzyMode: '忽略行尾空格', indentDelta: 0 });
+      }
+    }
+    if (positions.length > 0) return positions;
+
+    const nonEmptySearchCount = searchLines.filter(l => l.trim().length > 0).length;
+    const nonWsChars = search.replace(/\s+/g, '').length;
+    if (nonEmptySearchCount >= 2 || nonWsChars >= 24) {
+      const indentHits = [];
+      for (let r = 0; r <= textLines.length - searchLines.length; r++) {
         let ok = true;
-        for (let c = 0; c < sL.length; c++) if (tL[r+c].trim() !== sL[c].trim()) { ok = false; break; }
+        for (let c = 0; c < searchLines.length; c++) {
+          if (textLines[r + c].trim() !== searchLines[c].trim()) { ok = false; break; }
+        }
         if (ok) {
-          let delta = 0;
-          for (let c = 0; c < sL.length; c++) if (sL[c].trim()) {
-            delta = (tL[r+c].match(/^ */)||[''])[0].length - (sL[c].match(/^ */)||[''])[0].length; break;
+          let indentDelta = 0;
+          for (let c = 0; c < searchLines.length; c++) {
+            if (searchLines[c].trim().length > 0) {
+              indentDelta = (textLines[r + c].match(/^ */) || [''])[0].length - (searchLines[c].match(/^ */) || [''])[0].length;
+              break;
+            }
           }
-          hits.push({ start: offsets[r], end: offsets[r+sL.length-1] + tL[r+sL.length-1].length, fuzzyMode: '忽略缩进差异', indentDelta: delta });
+          const lastIdx = r + searchLines.length - 1;
+          indentHits.push({ start: lineOffsets[r], end: lineOffsets[lastIdx] + textLines[lastIdx].length, fuzzyMode: '忽略缩进空白差异', indentDelta });
         }
       }
-      if (hits.length === 1) return hits;
+      if (indentHits.length === 1) return indentHits;
     }
     return [];
   }
 
-  function adjustIndent(rep, delta) {
-    if (!delta) return rep;
-    const lines = String(rep || '').split('\n');
-    if (delta > 0) return lines.map(l => l.trim() ? ' '.repeat(delta) + l : '').join('\n');
-    const re = new RegExp(`^ {0,${-delta}}`);
-    return lines.map(l => l.trim() ? l.replace(re, '') : '').join('\n');
-  }
-
-  function validateSyntax(rel, content) {
-    const ext = rel.slice(rel.lastIndexOf('.')).toLowerCase();
+  function validateFileSyntax(relFile, content) {
+    const ext = (relFile.match(/\.[^.]+$/) || [''])[0].toLowerCase();
     if (ext === '.json') {
-      try { JSON.parse(content); return ''; } catch (e) { return 'JSON 语法错误: ' + e.message; }
+      try { JSON.parse(content); return ''; } catch (e) { return 'JSON 语法错误: ' + (e.message || String(e)); }
     }
-    if ((ext === '.js' || ext === '.mjs') && window.acorn) {
+    if ((ext === '.js' || ext === '.mjs') && typeof window.acorn !== 'undefined') {
       try {
         window.acorn.parse(content, { ecmaVersion: 'latest', sourceType: 'module' });
         return '';
-      } catch (e1) {
-        try {
-          window.acorn.parse(content, { ecmaVersion: 'latest', sourceType: 'script' });
-          return '';
-        } catch (e2) {
-          return 'JS 语法错误: ' + e1.message;
-        }
+      } catch (e) {
+        return 'JS 语法校验失败: ' + (e.message || '存在语法错误');
       }
     }
     return '';
   }
 
-  function countLineChanges(oldText, newText) {
-    const a = oldText ? normalizeLF(oldText).split('\n') : [], b = newText ? normalizeLF(newText).split('\n') : [];
-    let p = 0, s = 0;
-    while (p < a.length && p < b.length && a[p] === b[p]) p++;
-    while (s < a.length - p && s < b.length - p && a[a.length-1-s] === b[b.length-1-s]) s++;
-    const am = a.slice(p, a.length - s), bm = b.slice(p, b.length - s);
-    if (!am.length && !bm.length) return { added: 0, removed: 0 };
-    if (am.length * bm.length > 800000) return { added: bm.length, removed: am.length };
-    const m = am.length, n = bm.length, dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
-    for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) dp[i][j] = am[i] === bm[j] ? dp[i+1][j+1] + 1 : Math.max(dp[i+1][j], dp[i][j+1]);
-    return { added: n - dp[0][0], removed: m - dp[0][0] };
-  }
-
   function buildUnifiedDiffPreview(oldText, newText) {
-    const a = oldText ? normalizeLF(oldText).split('\n') : [], b = newText ? normalizeLF(newText).split('\n') : [];
-    let p = 0, s = 0;
-    while (p < a.length && p < b.length && a[p] === b[p]) p++;
-    while (s < a.length - p && s < b.length - p && a[a.length-1-s] === b[b.length-1-s]) s++;
-    const am = a.slice(p, a.length - s), bm = b.slice(p, b.length - s);
-    if (!am.length && !bm.length) return '（文件内容无变化）';
-    if (am.length * bm.length > 500000) return [...am.slice(0,50).map(l=>'- '+l), '...', ...bm.slice(0,50).map(l=>'+ '+l)].join('\n');
-    const m = am.length, n = bm.length, dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
-    for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) dp[i][j] = am[i] === bm[j] ? dp[i+1][j+1] + 1 : Math.max(dp[i+1][j], dp[i][j+1]);
+    const a = oldText ? normalizeLF(oldText).split('\n') : [];
+    const b = newText ? normalizeLF(newText).split('\n') : [];
+    let prefix = 0;
+    const minL = Math.min(a.length, b.length);
+    while (prefix < minL && a[prefix] === b[prefix]) prefix++;
+    let suffix = 0;
+    while (suffix < a.length - prefix && suffix < b.length - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++;
+    const aMid = a.slice(prefix, a.length - suffix);
+    const bMid = b.slice(prefix, b.length - suffix);
+    if (!aMid.length && !bMid.length) return '（文件内容无变化）';
+    if (aMid.length * bMid.length > 600000) {
+      return [
+        '@@ 变更范围过长，已简略显示 @@',
+        ...aMid.slice(0, 60).map(l => '- ' + l),
+        aMid.length > 60 ? '... (省略 ' + (aMid.length - 60) + ' 行旧内容)' : '',
+        ...bMid.slice(0, 60).map(l => '+ ' + l),
+        bMid.length > 60 ? '... (省略 ' + (bMid.length - 60) + ' 行新内容)' : '',
+      ].filter(Boolean).join('\n');
+    }
+    const m = aMid.length, n = bMid.length;
+    const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = aMid[i] === bMid[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
     const ops = [];
-    for (let k = Math.max(0, p - 3); k < p; k++) ops.push({ t: ' ', l: a[k] });
+    for (let k = Math.max(0, prefix - 3); k < prefix; k++) ops.push({ t: ' ', l: a[k] });
     let i = 0, j = 0;
     while (i < m && j < n) {
-      if (am[i] === bm[j]) { ops.push({ t: ' ', l: am[i] }); i++; j++; }
-      else if (dp[i+1][j] >= dp[i][j+1]) { ops.push({ t: '-', l: am[i] }); i++; }
-      else { ops.push({ t: '+', l: bm[j] }); j++; }
+      if (aMid[i] === bMid[j]) { ops.push({ t: ' ', l: aMid[i] }); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push({ t: '-', l: aMid[i] }); i++; }
+      else { ops.push({ t: '+', l: bMid[j] }); j++; }
     }
-    while (i < m) ops.push({ t: '-', l: am[i++] });
-    while (j < n) ops.push({ t: '+', l: bm[j++] });
-    for (let k = a.length - s; k < Math.min(a.length, a.length - s + 3); k++) ops.push({ t: ' ', l: a[k] });
-    const out = []; let gap = false;
+    while (i < m) ops.push({ t: '-', l: aMid[i++] });
+    while (j < n) ops.push({ t: '+', l: bMid[j++] });
+    const tailStart = a.length - suffix;
+    for (let k = tailStart; k < Math.min(a.length, tailStart + 3); k++) ops.push({ t: ' ', l: a[k] });
+
+    const out = [];
+    let inGap = false;
     for (let idx = 0; idx < ops.length; idx++) {
-      if (ops.slice(Math.max(0, idx - 3), Math.min(ops.length, idx + 4)).some(x => x.t !== ' ')) {
-        if (gap) { out.push('...'); gap = false; }
-        out.push(ops[idx].t + ' ' + ops[idx].l);
-      } else gap = true;
+      const near = ops.slice(Math.max(0, idx - 3), Math.min(ops.length, idx + 4)).some(x => x.t !== ' ');
+      if (near) { if (inGap) { out.push('...'); inGap = false; } out.push(ops[idx].t + ' ' + ops[idx].l); }
+      else inGap = true;
     }
     return out.join('\n');
   }
 
+  function countLineChanges(oldText, newText) {
+    const a = oldText ? normalizeLF(oldText).split('\n') : [];
+    const b = newText ? normalizeLF(newText).split('\n') : [];
+    let prefix = 0;
+    const minL = Math.min(a.length, b.length);
+    while (prefix < minL && a[prefix] === b[prefix]) prefix++;
+    let suffix = 0;
+    while (suffix < a.length - prefix && suffix < b.length - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++;
+    const aMid = a.slice(prefix, a.length - suffix);
+    const bMid = b.slice(prefix, b.length - suffix);
+    if (!aMid.length && !bMid.length) return { added: 0, removed: 0 };
+    if (aMid.length * bMid.length > 1500000) return { added: bMid.length, removed: aMid.length };
+    const m = aMid.length, n = bMid.length;
+    const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) dp[i][j] = aMid[i] === bMid[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+    const lcs = dp[0][0];
+    return { added: n - lcs, removed: m - lcs };
+  }
+
+  function previewSnippet(text, maxLines = 3) {
+    const lines = normalizeLF(text || '').split('\n').filter(l => l.trim().length > 0);
+    if (!lines.length) return '(空)';
+    const head = lines.slice(0, maxLines).map(l => l.trim().slice(0, 80)).join(' / ');
+    return lines.length > maxLines ? head + ' ...' : head;
+  }
+
+  function formatUnitAsPatchCode(u) {
+    if (!u) return '';
+    if (u.action === 'modify') return ['FILE: ' + u.file, '<<<<<<< SEARCH', String(u.search || ''), '=======', String(u.replace || ''), '>>>>>>> REPLACE'].join('\n');
+    if (u.action === 'create') return [(u.isRewrite ? 'REWRITE: ' : 'CREATE: ') + u.file, '<<<<<<< CONTENT', String(u.content || ''), '>>>>>>> END'].join('\n');
+    if (u.action === 'delete') return 'DELETE: ' + u.file;
+    return '';
+  }
+
+  function compactSearchAnchor(searchText) {
+    const lines = normalizeLF(searchText || '').split('\n');
+    if (lines.length <= 8) return lines.join('\n');
+    return [...lines.slice(0, 3), '... (省略中间 ' + (lines.length - 5) + ' 行) ...', ...lines.slice(-2)].join('\n');
+  }
+
+  function buildSearchMismatchHint(targetText, searchText) {
+    const fileLines = normalizeLF(targetText || '').split('\n');
+    const sLines = normalizeLF(searchText || '').split('\n').map(l => l.trim()).filter(Boolean);
+    if (!sLines.length || !fileLines.length) return '';
+    const anchorLine = sLines.find(l => l.length >= 10) || sLines[0];
+    const matchedIdxs = [];
+    for (let i = 0; i < fileLines.length; i++) {
+      const trimmed = fileLines[i].trim();
+      if (!trimmed) continue;
+      if (trimmed === anchorLine || (anchorLine.length >= 10 && trimmed.includes(anchorLine))) {
+        matchedIdxs.push(i);
+        if (matchedIdxs.length >= 2) break;
+      }
+    }
+    if (!matchedIdxs.length) return '远端参考: 目标文件中未找到特征行 `' + anchorLine.slice(0, 72) + '`';
+    const idx = matchedIdxs[0];
+    const ctxLines = [];
+    for (let k = Math.max(0, idx - 2); k < Math.min(fileLines.length, idx + 3); k++) ctxLines.push((k + 1) + ': ' + fileLines[k].slice(0, 120));
+    return '远端第 ' + (idx + 1) + ' 行附近实际内容:\n' + ctxLines.join('\n');
+  }
+
+  function formatUnitCompactError(u, reason, hint, idx) {
+    const lines = [
+      '=== 失败 #' + (idx + 1) + '（原第 ' + u.origSeq + ' 块）===',
+      '文件: ' + u.file + ' (' + (u.action === 'create' && u.isRewrite ? 'rewrite' : u.action) + ')',
+      '原因: ' + reason,
+    ];
+    if (hint) lines.push(hint);
+    if (u.action === 'modify' && u.search) lines.push('SEARCH 锚点:\n' + compactSearchAnchor(u.search));
+    return lines.join('\n');
+  }
+
+  // ---------- 模拟引擎 ----------
   function simulateUnits(units) {
-    const vMap = new Map(), unitResults = [];
+    const virtualMap = new Map();
+    const unitResults = [];
     let errorCount = 0;
-    const getSt = rel => {
-      if (vMap.has(rel)) return vMap.get(rel);
-      const cached = fileCache.get(rel) || { existed: false, content: '' };
-      const lf = cached.existed ? normalizeLF(cached.content) : '';
-      const st = {
-        file: rel, existedDisk: cached.existed, rawDisk: cached.content, lfDisk: lf,
-        hasCRLF: cached.content.includes('\r\n'), existedNow: cached.existed, lfNow: lf,
-        touchedBy: [], lastIdx: 0, lastBatchLabel: '', lastTime: '', hasErr: false, errs: []
+
+    const loadIntoVirtual = (rel) => {
+      if (virtualMap.has(rel)) return virtualMap.get(rel);
+      const existedDisk = ghState.treeMap.has(rel);
+      const rawDisk = existedDisk ? (ghState.fileCache.get(rel) || '') : '';
+      const lfDisk = existedDisk ? normalizeLF(rawDisk) : '';
+      const state = {
+        file: rel, existedDisk, rawDisk, lfDisk, hasCRLF: rawDisk.includes('\r\n'),
+        existedNow: existedDisk, lfNow: lfDisk, touchedBy: [], lastTouchedIndex: 0,
+        lastBatchLabel: '', lastImportedAtText: '', hasUnitError: false, errorMessages: [],
       };
-      vMap.set(rel, st);
-      return st;
+      virtualMap.set(rel, state);
+      return state;
     };
 
-    units.forEach((u, idx) => {
-      const seq = idx + 1, st = getSt(u.file);
+    for (let idx = 0; idx < units.length; idx++) {
+      const u = units[idx];
+      const seq = idx + 1;
+      const st = loadIntoVirtual(u.file);
       st.lastBatchLabel = u.batchLabel || st.lastBatchLabel;
-      st.lastTime = u.importedAtText || st.lastTime;
+      st.lastImportedAtText = u.importedAtText || st.lastImportedAtText;
 
       if (u.action === 'create') {
         if (!u.isRewrite && st.existedNow) {
-          errorCount++; st.hasErr = true;
-          const msg = '目标文件已存在，请改用 REWRITE: 覆写或 FILE: 局部修改';
-          st.errs.push(msg); st.lastIdx = seq;
-          st.touchedBy.push({ index: seq, id: u.id, ok: false });
-          unitResults.push({ id: u.id, index: seq, action: 'create', file: u.file, isNewCandidate: !!u.isNewCandidate, ok: false, statusText: msg });
-          return;
+          errorCount++; st.hasUnitError = true;
+          const errMsg = '目标文件已存在，为防误覆盖请改用 REWRITE: 覆写或 FILE: 局部修改';
+          st.errorMessages.push(errMsg); st.lastTouchedIndex = seq;
+          st.touchedBy.push({ index: seq, id: u.id, action: 'create', ok: false });
+          unitResults.push({ id: u.id, index: seq, action: 'create', file: u.file, isNewCandidate: Boolean(u.isNewCandidate), ok: false, statusText: errMsg, snippet: '' });
+          continue;
         }
-        const raw = String(u.content || '');
-        st.existedNow = true; st.lfNow = normalizeLF(raw) + (raw.endsWith('\n') ? '' : '\n');
-        st.lastIdx = seq; st.touchedBy.push({ index: seq, id: u.id, ok: true });
-        unitResults.push({ id: u.id, index: seq, action: 'create', file: u.file, isNewCandidate: !!u.isNewCandidate, ok: true, statusText: st.existedNow ? '整文件覆写' : '新建文件' });
-        return;
+        const rawContent = String(u.content || '');
+        st.existedNow = true;
+        st.lfNow = normalizeLF(rawContent) + (rawContent.endsWith('\n') ? '' : '\n');
+        st.lastTouchedIndex = seq;
+        st.touchedBy.push({ index: seq, id: u.id, action: 'create', ok: true });
+        unitResults.push({ id: u.id, index: seq, action: 'create', file: u.file, isNewCandidate: Boolean(u.isNewCandidate), ok: true, statusText: st.existedDisk ? '整文件覆写' : '新建文件', snippet: '' });
+        continue;
       }
 
       if (u.action === 'delete') {
         if (!st.existedNow) {
-          errorCount++; st.hasErr = true;
-          st.errs.push('目标文件不存在，无法删除'); st.lastIdx = seq;
-          unitResults.push({ id: u.id, index: seq, action: 'delete', file: u.file, isNewCandidate: !!u.isNewCandidate, ok: false, statusText: '目标文件不存在' });
+          errorCount++; st.hasUnitError = true;
+          const errMsg = '目标文件不存在，无法删除';
+          st.errorMessages.push(errMsg); st.lastTouchedIndex = seq;
+          st.touchedBy.push({ index: seq, id: u.id, action: 'delete', ok: false });
+          unitResults.push({ id: u.id, index: seq, action: 'delete', file: u.file, isNewCandidate: Boolean(u.isNewCandidate), ok: false, statusText: errMsg, snippet: '' });
         } else {
-          st.existedNow = false; st.lfNow = ''; st.lastIdx = seq;
-          unitResults.push({ id: u.id, index: seq, action: 'delete', file: u.file, isNewCandidate: !!u.isNewCandidate, ok: true, statusText: '删除文件' });
+          st.existedNow = false; st.lfNow = ''; st.lastTouchedIndex = seq;
+          st.touchedBy.push({ index: seq, id: u.id, action: 'delete', ok: true });
+          unitResults.push({ id: u.id, index: seq, action: 'delete', file: u.file, isNewCandidate: Boolean(u.isNewCandidate), ok: true, statusText: '删除文件', snippet: '' });
         }
-        return;
+        continue;
       }
 
       if (!st.existedNow) {
-        errorCount++; st.hasErr = true; st.errs.push('目标文件不存在'); st.lastIdx = seq;
-        unitResults.push({ id: u.id, index: seq, action: 'modify', file: u.file, isNewCandidate: !!u.isNewCandidate, ok: false, statusText: '目标文件不存在' });
-        return;
+        errorCount++; st.hasUnitError = true;
+        const errMsg = '目标文件不存在';
+        st.errorMessages.push(errMsg); st.lastTouchedIndex = seq;
+        st.touchedBy.push({ index: seq, id: u.id, action: 'modify', ok: false });
+        unitResults.push({ id: u.id, index: seq, action: 'modify', file: u.file, isNewCandidate: Boolean(u.isNewCandidate), ok: false, statusText: errMsg, snippet: previewSnippet(u.search) });
+        continue;
       }
 
       const hits = findBlockPositions(st.lfNow, String(u.search || ''));
       if (hits.length === 0) {
-        errorCount++; st.hasErr = true;
-        const msg = '未找到匹配的 SEARCH 内容';
-        st.errs.push(msg); st.lastIdx = seq;
-        unitResults.push({ id: u.id, index: seq, action: 'modify', file: u.file, isNewCandidate: !!u.isNewCandidate, ok: false, statusText: msg, hint: buildMismatchHint(st.lfNow, u.search) });
-        return;
+        errorCount++; st.hasUnitError = true;
+        const errMsg = '未找到匹配的 SEARCH 内容（上下文不符或与前置块冲突）';
+        const hint = buildSearchMismatchHint(st.lfNow, String(u.search || ''));
+        st.errorMessages.push(errMsg); st.lastTouchedIndex = seq;
+        st.touchedBy.push({ index: seq, id: u.id, action: 'modify', ok: false });
+        unitResults.push({ id: u.id, index: seq, action: 'modify', file: u.file, isNewCandidate: Boolean(u.isNewCandidate), ok: false, statusText: errMsg, hint, snippet: previewSnippet(u.search) });
+        continue;
       }
       if (hits.length > 1) {
-        errorCount++; st.hasErr = true;
-        const msg = `匹配到 ${hits.length} 处相同代码，请补充上下文`;
-        st.errs.push(msg); st.lastIdx = seq;
-        unitResults.push({ id: u.id, index: seq, action: 'modify', file: u.file, isNewCandidate: !!u.isNewCandidate, ok: false, statusText: msg });
-        return;
+        errorCount++; st.hasUnitError = true;
+        const errMsg = '匹配到 ' + hits.length + ' 处相同代码，需要 AI 补充更多上下文以唯一确定位置';
+        const hitLines = hits.map(h => st.lfNow.slice(0, h.start).split('\n').length);
+        const hint = '匹配位置分别位于第 ' + hitLines.join('、') + ' 行';
+        st.errorMessages.push(errMsg); st.lastTouchedIndex = seq;
+        st.touchedBy.push({ index: seq, id: u.id, action: 'modify', ok: false });
+        unitResults.push({ id: u.id, index: seq, action: 'modify', file: u.file, isNewCandidate: Boolean(u.isNewCandidate), ok: false, statusText: errMsg, hint, snippet: previewSnippet(u.search) });
+        continue;
       }
 
-      const h = hits[0];
-      st.lfNow = st.lfNow.slice(0, h.start) + adjustIndent(u.replace, h.indentDelta) + st.lfNow.slice(h.end);
-      st.lastIdx = seq;
-      unitResults.push({ id: u.id, index: seq, action: 'modify', file: u.file, isNewCandidate: !!u.isNewCandidate, ok: true, statusText: '匹配成功' + (h.fuzzyMode ? `（${h.fuzzyMode}）` : '') });
-    });
+      const hit = hits[0];
+      const resolvedReplace = adjustReplacementIndent(String(u.replace || ''), hit.indentDelta || 0);
+      st.lfNow = st.lfNow.slice(0, hit.start) + resolvedReplace + st.lfNow.slice(hit.end);
+      st.lastTouchedIndex = seq;
+      st.touchedBy.push({ index: seq, id: u.id, action: 'modify', ok: true });
+      unitResults.push({ id: u.id, index: seq, action: 'modify', file: u.file, isNewCandidate: Boolean(u.isNewCandidate), ok: true, statusText: '匹配成功' + (hit.fuzzyMode ? '（' + hit.fuzzyMode + '）' : ''), snippet: '' });
+    }
 
     const fileSummaries = [];
     let totalAdded = 0, totalRemoved = 0;
-    for (const st of vMap.values()) {
-      if (!st.hasErr && st.existedNow && (st.lfNow !== st.lfDisk || !st.existedDisk)) {
-        const sErr = validateSyntax(st.file, st.lfNow);
-        if (sErr) {
-          st.hasErr = true; st.errs.push(sErr); errorCount++;
+    for (const st of virtualMap.values()) {
+      if (!st.hasUnitError && st.existedNow && (st.lfNow !== st.lfDisk || !st.existedDisk)) {
+        const syntaxErr = validateFileSyntax(st.file, st.lfNow);
+        if (syntaxErr) {
+          st.hasUnitError = true; st.errorMessages.push(syntaxErr); errorCount++;
           for (let k = unitResults.length - 1; k >= 0; k--) {
-            if (unitResults[k].file === st.file && unitResults[k].ok) { unitResults[k].ok = false; unitResults[k].statusText = sErr; break; }
+            if (unitResults[k].file === st.file && unitResults[k].ok) { unitResults[k].ok = false; unitResults[k].statusText = syntaxErr; break; }
           }
         }
       }
       const stats = countLineChanges(st.existedDisk ? st.lfDisk : '', st.existedNow ? st.lfNow : '');
       totalAdded += stats.added; totalRemoved += stats.removed;
-      let netAct = 'modify';
-      if (!st.existedDisk && st.existedNow) netAct = 'create';
-      else if (st.existedDisk && !st.existedNow) netAct = 'delete';
+      const rawAfter = st.existedNow ? (st.hasCRLF ? st.lfNow.replace(/\n/g, '\r\n') : st.lfNow) : '';
+      let netAction = 'modify';
+      if (!st.existedDisk && st.existedNow) netAction = 'create';
+      else if (st.existedDisk && !st.existedNow) netAction = 'delete';
+      else if (!st.existedDisk && !st.existedNow) netAction = 'none';
+
       fileSummaries.push({
-        file: st.file, action: netAct, existedBefore: st.existedDisk, rawBefore: st.rawDisk,
-        existedAfter: st.existedNow, rawAfter: st.existedNow ? (st.hasCRLF ? st.lfNow.replace(/\n/g, '\r\n') : st.lfNow) : '',
-        hasError: st.hasErr, errorText: st.errs[0] || '', lastTouchedIndex: st.lastIdx,
-        blockCount: st.touchedBy.length || 1, added: stats.added, removed: stats.removed
+        file: st.file, action: netAction, existedBefore: st.existedDisk, rawBefore: st.rawDisk,
+        existedAfter: st.existedNow, rawAfter, hasError: st.hasUnitError, errorText: st.errorMessages[0] || '',
+        lastTouchedIndex: st.lastTouchedIndex, lastBatchLabel: st.lastBatchLabel, lastImportedAtText: st.lastImportedAtText,
+        blockCount: st.touchedBy.length, added: stats.added, removed: stats.removed,
       });
     }
 
-    // 批次分组
-    const sumMap = new Map(fileSummaries.map(f => [f.file, f]));
-    const batchMap = new Map();
+    const summaryByFile = new Map(fileSummaries.map(f => [f.file, f]));
+    const fileBatchIds = new Map(), fileBatchLabels = new Map(), batchMap = new Map();
     units.forEach(u => {
-      const bId = u.batchId || 'legacy';
-      if (!batchMap.has(bId)) batchMap.set(bId, { batchId: bId, batchLabel: u.batchLabel || '导入', importedAtText: u.importedAtText || '', unitCount: 0, filesMap: new Map() });
-      const g = batchMap.get(bId); g.unitCount++;
-      if (!g.filesMap.has(u.file)) g.filesMap.set(u.file, { file: u.file, blockCount: 0 });
-      g.filesMap.get(u.file).blockCount++;
+      const bId = u.batchId || u.batchLabel || 'legacy';
+      const bLabel = u.batchLabel || '历史导入';
+      if (!fileBatchIds.has(u.file)) { fileBatchIds.set(u.file, new Set()); fileBatchLabels.set(u.file, []); }
+      if (!fileBatchIds.get(u.file).has(bId)) { fileBatchIds.get(u.file).add(bId); fileBatchLabels.get(u.file).push(bLabel); }
+      if (!batchMap.has(bId)) batchMap.set(bId, { batchId: bId, batchLabel: bLabel, importedAtText: u.importedAtText || '', unitCount: 0, filesMap: new Map() });
+      const grp = batchMap.get(bId);
+      grp.unitCount++;
+      if (!grp.filesMap.has(u.file)) grp.filesMap.set(u.file, { file: u.file, blockCount: 0 });
+      grp.filesMap.get(u.file).blockCount++;
     });
-    const batchGroups = Array.from(batchMap.values()).reverse().map(g => {
-      const files = Array.from(g.filesMap.values()).reverse().map(bf => {
-        const fs = sumMap.get(bf.file);
-        return { file: bf.file, blockCount: bf.blockCount, action: fs.action, added: fs.added, removed: fs.removed, hasError: fs.hasError, errorText: fs.errorText };
+
+    fileSummaries.forEach(f => { f.batchLabels = fileBatchLabels.get(f.file) || (f.lastBatchLabel ? [f.lastBatchLabel] : []); });
+    const batchGroups = Array.from(batchMap.values()).reverse().map(grp => {
+      const files = Array.from(grp.filesMap.values()).reverse().map(bf => {
+        const fsumm = summaryByFile.get(bf.file);
+        return {
+          file: bf.file, blockCount: bf.blockCount, totalBlockCount: fsumm ? fsumm.blockCount : bf.blockCount,
+          sharedBatches: fileBatchIds.get(bf.file)?.size || 1, action: fsumm ? fsumm.action : 'modify',
+          added: fsumm ? fsumm.added : 0, removed: fsumm ? fsumm.removed : 0,
+          hasError: fsumm ? fsumm.hasError : false, errorText: fsumm ? fsumm.errorText : '',
+        };
       });
-      return { batchId: g.batchId, batchLabel: g.batchLabel, importedAtText: g.importedAtText, unitCount: g.unitCount, fileCount: files.length, hasError: files.some(x => x.hasError), files };
+      return { batchId: grp.batchId, batchLabel: grp.batchLabel, importedAtText: grp.importedAtText, unitCount: grp.unitCount, fileCount: files.length, hasError: files.some(x => x.hasError), files };
     });
 
     fileSummaries.sort((a, b) => b.lastTouchedIndex - a.lastTouchedIndex);
-    const pv = readProjectVersion(fileSummaries);
-    return { totalCount: units.length, errorCount, fileCount: fileSummaries.length, batchCount: batchGroups.length, totalAdded, totalRemoved, canCommit: units.length > 0 && errorCount === 0, projectVersion: pv, unitResults, fileSummaries, batchGroups };
+    const projectVersion = readProjectVersionInfo(fileSummaries);
+    return { totalCount: units.length, errorCount, fileCount: fileSummaries.length, batchCount: batchGroups.length, totalAdded, totalRemoved, canCommit: units.length > 0 && errorCount === 0, projectVersion, unitResults, fileSummaries, batchGroups };
   }
 
-  function buildMismatchHint(targetText, searchText) {
-    const fL = normalizeLF(targetText).split('\n');
-    const sL = normalizeLF(searchText).split('\n').map(l => l.trim()).filter(Boolean);
-    if (!sL.length || !fL.length) return '';
-    const anchor = sL.find(l => l.length >= 10) || sL[0];
-    const idx = fL.findIndex(l => l.trim() === anchor || (anchor.length >= 10 && l.includes(anchor)));
-    if (idx === -1) return `本地参考: 目标文件中未找到特征行 \`${anchor.slice(0, 60)}\``;
-    return `仓库第 ${idx+1} 行附近内容:\n` + fL.slice(Math.max(0, idx-2), Math.min(fL.length, idx+3)).map((l, k) => `${Math.max(0, idx-2)+k+1}: ${l.slice(0,110)}`).join('\n');
-  }
-
-  function formatUnitCode(u) {
-    if (u.action === 'modify') return `FILE: ${u.file}\n<<<<<<< SEARCH\n${u.search}\n=======\n${u.replace}\n>>>>>>> REPLACE`;
-    if (u.action === 'create') return `${u.isRewrite ? 'REWRITE: ' : 'CREATE: '}${u.file}\n<<<<<<< CONTENT\n${u.content}\n>>>>>>> END`;
-    return `DELETE: ${u.file}`;
-  }
-
-  function readProjectVersion(fileSummaries) {
-    let diskVer = '';
-    const mf = fileCache.get('manifest.json') || fileCache.get('package.json');
-    if (mf?.existed) {
-      try { diskVer = String(JSON.parse(mf.content).version || '').replace(/^v/i, ''); } catch {}
-    }
-    let stagedVer = '';
-    const smf = fileSummaries.find(f => f.file === 'manifest.json' && f.existedAfter);
-    if (smf) {
-      try { stagedVer = String(JSON.parse(smf.rawAfter).version || '').replace(/^v/i, ''); } catch {}
-    }
-    const stagedBumped = !!(stagedVer && stagedVer !== diskVer);
-    const m = diskVer.match(/^(\d+)\.(\d+)\.(\d+)/);
-    const nextPatch = m ? `${m[1]}.${m[2]}.${Number(m[3]) + 1}` : '';
-    document.getElementById('project-ver').textContent = '项目版本：' + (diskVer ? `v${diskVer}${stagedBumped ? ' -> v'+stagedVer+' (待提交)' : ''}` : '未检测到 manifest.json');
-    return { diskVer, stagedVer, stagedBumped, nextPatch };
-  }
-
-  // ---------- 渲染与交互 ----------
-  function renderStaging(sim) {
-    document.getElementById('tab-stg-count').textContent = String(sim.fileCount || 0);
-    document.getElementById('btn-commit').disabled = !sim.canCommit;
-    document.getElementById('btn-stg-mode-batch').classList.toggle('active', stagingViewMode === 'batch');
-    document.getElementById('btn-stg-mode-file').classList.toggle('active', stagingViewMode === 'file');
-
-    const pv = sim.projectVersion || {};
-    const vsBox = document.getElementById('ver-sync-box');
-    if (pv.diskVer && sim.totalCount > 0 && !pv.stagedBumped && pv.nextPatch) {
-      vsBox.style.display = 'flex';
-      vsBox.innerHTML = `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="cb-auto-bump" ${cfg.autoBump ? 'checked' : ''} style="width:15px;height:15px;" /><span>提交时自动递增版本 (<strong>v${esc(pv.diskVer)} -> v${esc(pv.nextPatch)}</strong>，同步 manifest.json 与 src/utils.js)</span></label>`;
-    } else vsBox.style.display = 'none';
-
-    const sumBar = document.getElementById('stg-summary');
-    const view = document.getElementById('stg-files-view');
-    if (sim.totalCount === 0) {
-      sumBar.className = 'summary-bar';
-      sumBar.innerHTML = '<span>队列为空，请在上方粘贴 AI 输出的 diff 后导入</span>';
-      view.innerHTML = '<div class="empty">暂无待提交文件</div>';
+  // ---------- 界面渲染 ----------
+  function renderVerSyncBox(pv) {
+    const pvText = pv && pv.diskVersion ? ('v' + pv.diskVersion + (pv.stagedBumped ? (' -> v' + pv.stagedVersion + ' (队列待提交)') : '')) : (ghState.connected ? '未检测到 manifest.json' : '待连接仓库');
+    projectVerEl.textContent = '项目版本：' + pvText;
+    if (!pv || !pv.diskVersion || stagingState.totalCount === 0) {
+      verSyncBox.style.display = 'none'; verSyncBox.innerHTML = '';
+      verNoteInput.placeholder = '本次 Commit 说明（可选）';
       return;
     }
-    sumBar.className = 'summary-bar ' + (sim.errorCount > 0 ? 'has-err' : 'ready');
-    sumBar.innerHTML = `<div>待提交 <strong>${sim.fileCount}</strong> 个文件（${sim.batchCount} 批 · ${sim.totalCount} 块 · +${sim.totalAdded} / -${sim.totalRemoved} 行）</div><div>${sim.errorCount ? `<span class="badge err">有 ${sim.errorCount} 处冲突</span>` : '<span class="badge ok">校验通过，可原子提交</span>'}</div>`;
+    verNoteInput.placeholder = pv.suggestedNote ? ('默认提取: ' + pv.suggestedNote) : '本次 Commit 说明（可选）';
+    verSyncBox.style.display = 'flex';
+    if (pv.stagedBumped) {
+      verSyncBox.innerHTML = '<span>已检测到补丁包含项目版本升级：<span class="badge ok">v' + esc(pv.diskVersion) + ' -> v' + esc(pv.stagedVersion) + '</span></span><span class="meta">提交时将自动使用 v' + esc(pv.stagedVersion) + '</span>';
+      if (!verTagInput.value) verTagInput.placeholder = '版本号 (默认 v' + pv.stagedVersion + ')';
+    } else if (pv.nextPatch) {
+      verSyncBox.innerHTML = '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="cb-auto-bump" ' + (pv.autoBumpPref ? 'checked' : '') + ' style="width:15px;height:15px;accent-color:var(--acc);" /><span>提交时自动递增最小版本 (<strong>v' + esc(pv.diskVersion) + ' -> v' + esc(pv.nextPatch) + '</strong>，同步 manifest.json 与 src/utils.js)</span></label>';
+      if (!verTagInput.value) verTagInput.placeholder = '版本号 (默认 ' + pv.suggestedTag + ')';
+    } else verSyncBox.style.display = 'none';
+  }
 
-    const badge = a => a === 'create' ? '<span class="badge info">新建</span>' : (a === 'delete' ? '<span class="badge err">删除</span>' : '<span class="badge ok">修改</span>');
-    if (stagingViewMode === 'batch') {
-      view.innerHTML = sim.batchGroups.map(g => `
-        <div class="batch-group ${g.hasError ? 'has-err' : ''}">
-          <div class="batch-head">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span class="badge info">${esc(g.batchLabel)}</span><span class="meta">${esc(g.importedAtText)}</span>
-            </div>
-            <button type="button" class="sm danger" data-bact="del-batch" data-bid="${esc(g.batchId)}">移除本批</button>
-          </div>
-          <div class="batch-files">${g.files.map(f => `
-            <div class="stack-item ${f.hasError ? 'has-err' : ''}">
-              <div class="stack-main">
-                <div class="stack-file">${esc(f.file)}</div>
-                <div class="stack-sub">${badge(f.action)}<span class="badge muted">${f.blockCount} 块 · +${f.added}/-${f.removed}</span>${f.hasError ? `<span class="badge err">${esc(f.errorText)}</span>` : ''}</div>
-              </div>
-              <div class="btns">
-                <button type="button" class="sm" data-fact="preview" data-file="${esc(f.file)}">预览</button>
-                <button type="button" class="sm danger" data-fact="del" data-file="${esc(f.file)}" data-bid="${esc(g.batchId)}">移除</button>
-              </div>
-            </div>`).join('')}</div>
-        </div>`).join('');
-    } else {
-      view.innerHTML = sim.fileSummaries.map(f => `
-        <div class="stack-item ${f.hasError ? 'has-err' : ''}">
-          <div class="stack-main">
-            <div class="stack-file">${esc(f.file)}</div>
-            <div class="stack-sub">${badge(f.action)}<span class="badge muted">+${f.added}/-${f.removed} 行</span>${f.hasError ? `<span class="badge err">${esc(f.errorText)}</span>` : ''}</div>
-          </div>
-          <div class="btns">
-            <button type="button" class="sm" data-fact="preview" data-file="${esc(f.file)}">预览</button>
-            <button type="button" class="sm danger" data-fact="del" data-file="${esc(f.file)}">删除</button>
-          </div>
-        </div>`).join('');
+  verSyncBox.addEventListener('change', e => {
+    if (e.target && e.target.id === 'cb-auto-bump') {
+      const meta = loadMeta();
+      meta.autoBumpProjectVersion = !!e.target.checked;
+      saveMeta(meta);
+      loadStaging();
     }
+  });
+
+  function renderStaging(sim) {
+    stagingState = sim;
+    document.getElementById('tab-stg-count').textContent = String(sim.fileCount || 0);
+    btnCommit.disabled = !sim.canCommit || !ghState.connected;
+    document.getElementById('btn-stg-mode-batch').classList.toggle('active', stagingViewMode === 'batch');
+    document.getElementById('btn-stg-mode-file').classList.toggle('active', stagingViewMode === 'file');
+    renderVerSyncBox(sim.projectVersion);
+
+    if (sim.totalCount === 0) {
+      stgSummary.className = 'summary-bar';
+      stgSummary.innerHTML = ghState.connected ? '<span>队列为空，请粘贴或从剪贴板直接导入 AI 输出的 diff</span>' : '<span>请先在顶部填写 GitHub 配置并点击「连接 / 刷新仓库」</span>';
+      stgFilesView.innerHTML = '<div class="empty">暂无待提交文件</div>';
+      return;
+    }
+
+    stgSummary.className = 'summary-bar ' + (sim.errorCount > 0 ? 'has-err' : 'ready');
+    stgSummary.innerHTML = '<div>待提交 <strong>' + sim.fileCount + '</strong> 个文件（<strong>' + (sim.batchCount || 1) + '</strong> 次导入 · <strong>' + sim.totalCount + '</strong> 块 · +' + sim.totalAdded + ' / -' + sim.totalRemoved + ' 行）</div>' +
+      '<div>' + (sim.errorCount > 0 ? '<span class="badge err">有 ' + sim.errorCount + ' 处冲突</span>' : '<span class="badge ok">全部校验通过，可原子提交</span>') + '</div>';
+
+    const makeActionBadge = act => act === 'create' ? '<span class="badge info">新建</span>' : (act === 'delete' ? '<span class="badge err">删除</span>' : '<span class="badge ok">修改</span>');
+
+    if (stagingViewMode === 'batch' && sim.batchGroups.length > 0) {
+      stgFilesView.innerHTML = sim.batchGroups.map(grp => {
+        const rowsHtml = grp.files.map(f => {
+          const statText = f.sharedBatches > 1 ? ('本批 ' + f.blockCount + ' 块 · 累计 ' + f.totalBlockCount + ' 块 (+' + f.added + '/-' + f.removed + ')') : (f.blockCount + ' 块 · +' + f.added + ' / -' + f.removed + ' 行');
+          const sharedBadge = f.sharedBatches > 1 ? '<span class="badge warn">跨 ' + f.sharedBatches + ' 批</span>' : '';
+          const errBadge = f.hasError ? '<span class="badge err">冲突: ' + esc(f.errorText) + '</span>' : '';
+          return '<div class="stack-item' + (f.hasError ? ' has-err' : '') + '"><div class="stack-main"><div class="stack-file">' + esc(f.file) + '</div><div class="stack-sub">' + makeActionBadge(f.action) + '<span class="badge muted">' + statText + '</span>' + sharedBadge + errBadge + '</div></div><div class="btns"><button type="button" class="sm" data-fact="preview" data-file="' + esc(f.file) + '">预览</button><button type="button" class="sm danger" data-fact="del" data-file="' + esc(f.file) + '" data-batch-id="' + esc(grp.batchId) + '">移除</button></div></div>';
+        }).join('');
+        return '<div class="batch-group' + (grp.hasError ? ' has-err' : '') + '"><div class="batch-head"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="badge info">' + esc(grp.batchLabel) + '</span>' + (grp.importedAtText ? '<span class="meta">' + esc(grp.importedAtText) + '</span>' : '') + '<span class="badge muted">' + grp.fileCount + ' 文件 · ' + grp.unitCount + ' 块</span></div><button type="button" class="sm danger" data-bact="del-batch" data-batch-id="' + esc(grp.batchId) + '">移除本批</button></div><div class="batch-files">' + rowsHtml + '</div></div>';
+      }).join('');
+      return;
+    }
+
+    stgFilesView.innerHTML = sim.fileSummaries.map(f => {
+      const statBadge = '<span class="badge muted">' + f.blockCount + ' 块 · +' + f.added + ' / -' + f.removed + ' 行</span>';
+      const batchBadges = (f.batchLabels || []).map(lb => '<span class="badge info">' + esc(lb) + '</span>').join('');
+      const errBadge = f.hasError ? '<span class="badge err">冲突: ' + esc(f.errorText) + '</span>' : '';
+      return '<div class="stack-item' + (f.hasError ? ' has-err' : '') + '"><div class="stack-main"><div class="stack-file">' + esc(f.file) + '</div><div class="stack-sub">' + makeActionBadge(f.action) + statBadge + batchBadges + errBadge + '</div></div><div class="btns"><button type="button" class="sm" data-fact="preview" data-file="' + esc(f.file) + '">预览</button><button type="button" class="sm danger" data-fact="del" data-file="' + esc(f.file) + '">删除</button></div></div>';
+    }).join('');
   }
 
-  function renderErrors() {
-    const box = document.getElementById('import-err-box'), list = document.getElementById('import-err-list');
-    if (!stagingErrors.length) { box.classList.remove('show'); list.innerHTML = ''; return; }
-    document.getElementById('import-err-title').textContent = `待修复报错（${stagingErrors.length} 批）`;
-    list.innerHTML = stagingErrors.slice().reverse().map(it => `
-      <div class="err-batch-card">
-        <div class="err-batch-head">
-          <div><span class="badge info">报错 #${it.seq}</span> <span class="meta">${esc(it.time)}</span></div>
-          <div class="btns">
-            <button type="button" class="sm" data-eact="copy" data-eid="${esc(it.id)}">复制</button>
-            <button type="button" class="sm danger" data-eact="del" data-eid="${esc(it.id)}">移除</button>
-          </div>
-        </div>
-        <pre class="import-err-text" style="max-height:150px;">${esc(it.compactBody)}</pre>
-      </div>`).join('');
-    box.classList.add('show');
+  function renderStagingErrors(list) {
+    pendingErrors = Array.isArray(list) ? list : [];
+    if (!pendingErrors.length) { importErrBox.classList.remove('show'); importErrList.innerHTML = ''; return; }
+    let totalFailed = 0;
+    pendingErrors.forEach(it => totalFailed += Number(it.failedCount || 1));
+    importErrTitle.textContent = '待修复报错（共 ' + pendingErrors.length + ' 批 · ' + totalFailed + ' 个失败块）';
+    importErrList.innerHTML = pendingErrors.slice().reverse().map(it => {
+      const statBadge = it.addedCount > 0 ? '<span class="badge warn">本批已入队 ' + it.addedCount + ' · 失败 ' + it.failedCount + '</span>' : '<span class="badge err">0 入队 · 失败 ' + (it.failedCount || 1) + '</span>';
+      return '<div class="err-batch-card"><div class="err-batch-head"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="badge info">报错 #' + it.seq + '</span><span class="meta">' + esc(it.createdAtText || '') + '</span>' + statBadge + '</div><div class="btns"><button type="button" class="sm" data-eact="copy" data-eid="' + esc(it.id) + '">复制本批</button><button type="button" class="sm danger" data-eact="del" data-eid="' + esc(it.id) + '">移除</button></div></div><pre class="import-err-text" style="max-height:170px;">' + esc(it.compactBody || it.compactText || '') + '</pre></div>';
+    }).join('');
+    importErrBox.classList.add('show');
   }
 
-  async function refreshStaging(reFetch = false) {
-    if (reFetch && cfg.repo && cfg.token) await syncBranchTree();
-    if (cfg.repo && cfg.token) await preloadFilesForUnits(stagingItems);
-    const sim = simulateUnits(stagingItems);
+  function buildCombinedErrorReport(mode) {
+    if (!pendingErrors.length) return '';
+    if (pendingErrors.length === 1) return mode === 'full' ? (pendingErrors[0].fullText || pendingErrors[0].compactText || '') : (pendingErrors[0].compactText || '');
+    let totalFailed = 0, totalAdded = 0;
+    pendingErrors.forEach(it => { totalFailed += Number(it.failedCount || 1); totalAdded += Number(it.addedCount || 0); });
+    const header = '共有 ' + pendingErrors.length + ' 批补丁共 ' + totalFailed + ' 个代码块未通过校验' + (totalAdded > 0 ? '（其余 ' + totalAdded + ' 个通过块均已入队，请勿重复输出）' : '') + '。\n请仅针对以下各批次失败块修正后重新输出标准补丁（FILE: / CREATE: / REWRITE: / DELETE:）：';
+    const parts = pendingErrors.map(it => '\n--- 报错 #' + it.seq + ' (' + (it.createdAtText || '') + ') ---\n' + (mode === 'full' ? (it.fullBody || it.fullText || it.compactBody || '') : (it.compactBody || it.compactText || '')));
+    return header + '\n' + parts.join('\n');
+  }
+
+  async function loadStaging() {
+    const items = loadStagingItems();
+    if (ghState.connected && items.length > 0) {
+      await ensureFilesLoaded(items.map(u => u.file));
+    }
+    const sim = simulateUnits(items);
     renderStaging(sim);
-    renderErrors();
-    return sim;
+    renderStagingErrors(loadStagingErrors());
+  }
+
+  // ---------- 核心导入逻辑（输入框 & 剪贴板共用） ----------
+  async function importPatchText(rawText) {
+    if (!ghState.connected) throw new Error('请先在顶部连接 GitHub 仓库');
+    const text = String(rawText || '').trim();
+    if (!text) throw new Error('补丁内容为空');
+
+    let parsed;
+    try {
+      parsed = parsePatchToUnits(text);
+    } catch (parseErr) {
+      const msg = '补丁格式解析失败（本次未加入队列）：' + parseErr.message;
+      const bodyText = msg + '\n请修复补丁指令标记（FILE: / CREATE: / REWRITE: / DELETE: 及 <<<<<<< / ======= / >>>>>>> 配对）后重新输出本批补丁。';
+      const errors = appendStagingErrorEntry({ addedCount: 0, failedCount: 1, compactBody: bodyText, fullBody: bodyText, compactText: bodyText, fullText: bodyText });
+      renderStagingErrors(errors);
+      showMsg(false, msg);
+      return;
+    }
+
+    await ensureFilesLoaded(parsed.map(u => u.file));
+    const existing = loadStagingItems();
+    await ensureFilesLoaded(existing.map(u => u.file));
+
+    const candidateNew = parsed.map((u, idx) => ({ ...u, id: generateId('u'), origSeq: idx + 1, isNewCandidate: true }));
+    const firstSim = simulateUnits(existing.concat(candidateNew));
+
+    if (firstSim.errorCount === 0) {
+      const batchInfo = consumeNextBatchInfo();
+      const newItems = candidateNew.map(u => ({
+        action: u.action, isRewrite: Boolean(u.isRewrite), file: u.file,
+        search: u.search, replace: u.replace, content: u.content, id: u.id,
+        batchId: batchInfo.batchId, batchLabel: batchInfo.batchLabel,
+        importedAt: batchInfo.importedAt, importedAtText: batchInfo.importedAtText,
+      }));
+      const merged = existing.concat(newItems);
+      saveStagingItems(merged);
+      const sim = simulateUnits(merged);
+      renderStaging(sim);
+      ta.value = ''; lsSet('draft_patch', '');
+      const errTip = pendingErrors.length > 0 ? ('（另有 ' + pendingErrors.length + ' 批历史报错待处理）') : '';
+      showMsg(true, '导入成功！新增 ' + newItems.length + ' 块，队列共 ' + sim.fileCount + ' 个文件' + errTip);
+      return;
+    }
+
+    const firstResById = new Map(firstSim.unitResults.map(r => [r.id, r]));
+    const failureInfoById = new Map();
+    const firstPassed = [];
+
+    candidateNew.forEach(u => {
+      const res = firstResById.get(u.id);
+      if (res && res.ok) firstPassed.push(u);
+      else failureInfoById.set(u.id, { reason: res ? res.statusText : '校验失败', hint: res ? (res.hint || '') : '', collateral: false });
+    });
+
+    let finalPassed = [];
+    let finalSim = null;
+
+    if (firstPassed.length > 0) {
+      const secondSim = simulateUnits(existing.concat(firstPassed));
+      const passedFileSet = new Set(firstPassed.map(u => u.file));
+      const brokenFiles = new Set(secondSim.fileSummaries.filter(f => f.hasError && passedFileSet.has(f.file)).map(f => f.file));
+      if (brokenFiles.size > 0) {
+        const secondSummaryByFile = new Map(secondSim.fileSummaries.map(f => [f.file, f]));
+        firstPassed.forEach(u => {
+          if (brokenFiles.has(u.file)) {
+            failureInfoById.set(u.id, { reason: '因同文件其他块失败连带未入队（' + (secondSummaryByFile.get(u.file)?.errorText || '上下文或语法依赖失败') + '）', hint: '', collateral: true });
+          } else finalPassed.push(u);
+        });
+        finalSim = simulateUnits(existing.concat(finalPassed));
+      } else {
+        finalPassed = firstPassed;
+        finalSim = secondSim;
+      }
+    } else {
+      finalSim = simulateUnits(existing);
+    }
+
+    if (finalPassed.length > 0) {
+      const batchInfo = consumeNextBatchInfo();
+      const newItems = finalPassed.map(u => ({
+        action: u.action, isRewrite: Boolean(u.isRewrite), file: u.file,
+        search: u.search, replace: u.replace, content: u.content, id: u.id,
+        batchId: batchInfo.batchId, batchLabel: batchInfo.batchLabel,
+        importedAt: batchInfo.importedAt, importedAtText: batchInfo.importedAtText,
+      }));
+      const merged = existing.concat(newItems);
+      saveStagingItems(merged);
+      finalSim = simulateUnits(merged);
+    }
+
+    const failedCandidates = candidateNew.filter(u => failureInfoById.has(u.id));
+    const directFailed = failedCandidates.filter(u => !failureInfoById.get(u.id).collateral);
+    const collateralFailed = failedCandidates.filter(u => failureInfoById.get(u.id).collateral);
+
+    const reportHeader = finalPassed.length > 0
+      ? ['以下 ' + failedCandidates.length + ' 个代码块未入队（其余 ' + finalPassed.length + ' 个已成功导入队列，请勿重复输出）。', '请仅针对下列失败块修正后重新输出标准补丁（FILE: / CREATE: / REWRITE: / DELETE:）：']
+      : ['以下 ' + failedCandidates.length + ' 个代码块未通过校验（0 个入队）。', '请根据报错与远端参考修正后重新输出标准补丁（FILE: / CREATE: / REWRITE: / DELETE:）：'];
+
+    const compactBlocks = directFailed.map((u, idx) => '\n' + formatUnitCompactError(u, failureInfoById.get(u.id).reason, failureInfoById.get(u.id).hint, idx));
+    if (collateralFailed.length > 0) compactBlocks.push('\n另 ' + collateralFailed.length + ' 个同文件块连带未入队（原第 ' + collateralFailed.map(u => u.origSeq).join('、') + ' 块），修复上述问题后请一并重发这几块。');
+
+    const compactBody = compactBlocks.join('\n').trim();
+    const aiErrorReport = reportHeader.concat(compactBlocks).join('\n');
+    const fullBlocks = failedCandidates.map((u, idx) => {
+      const info = failureInfoById.get(u.id);
+      return ['', '=== 失败块 #' + (idx + 1) + '（原第 ' + u.origSeq + ' 块）===', '目标文件: ' + u.file + ' (' + u.action + ')', '报错原因: ' + info.reason, ...(info.hint ? [info.hint] : []), ...(info.collateral ? [] : ['原失败代码:\n' + formatUnitAsPatchCode(u)])].join('\n');
+    });
+    const fullBody = fullBlocks.join('\n').trim();
+    const aiFullErrorReport = reportHeader.concat(fullBlocks).join('\n');
+
+    const errors = appendStagingErrorEntry({ addedCount: finalPassed.length, failedCount: failedCandidates.length, compactBody, fullBody, compactText: aiErrorReport, fullText: aiFullErrorReport });
+    renderStagingErrors(errors);
+    renderStaging(finalSim);
+    ta.value = ''; lsSet('draft_patch', '');
+
+    if (finalPassed.length > 0) showMsg(false, '已入队 ' + finalPassed.length + ' 块；另有 ' + failedCandidates.length + ' 块失败已存入待修复列表');
+    else showMsg(false, '本次 ' + failedCandidates.length + ' 个代码块均未通过校验，报错已存至待修复列表');
+  }
+
+  // ---------- GitHub 原子提交引擎 ----------
+  async function commitTreeChanges(message, treeEntries) {
+    const { owner, repo, branch, headSha, treeSha } = ghState;
+    const newTree = await ghApi(`/repos/${owner}/${repo}/git/trees`, {
+      method: 'POST',
+      body: { base_tree: treeSha, tree: treeEntries }
+    });
+    const newCommit = await ghApi(`/repos/${owner}/${repo}/git/commits`, {
+      method: 'POST',
+      body: { message, tree: newTree.sha, parents: [headSha] }
+    });
+    await ghApi(`/repos/${owner}/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, {
+      method: 'PATCH',
+      body: { sha: newCommit.sha, force: false }
+    });
+    return newCommit;
+  }
+
+  // ---------- 提交记录 & 时间线回退 ----------
+  async function loadCommits() {
+    if (!ghState.connected) {
+      recordsList.innerHTML = '<div class="empty">请先连接 GitHub 仓库</div>';
+      return;
+    }
+    const { owner, repo, branch } = ghState;
+    allCommits = await ghApi(`/repos/${owner}/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=30`);
+    document.getElementById('tab-rec-count').textContent = String(allCommits.length);
+    btnUndo.disabled = allCommits.length < 2;
+    renderCommits();
+  }
+
+  function renderCommits() {
+    const q = (document.getElementById('rec-search').value || '').trim().toLowerCase();
+    const filtered = allCommits.filter(c => {
+      if (!q) return true;
+      const msg = (c.commit?.message || '').toLowerCase();
+      return msg.includes(q) || c.sha.toLowerCase().includes(q);
+    });
+    if (!filtered.length) { recordsList.innerHTML = '<div class="empty">暂无匹配的提交记录</div>'; return; }
+    recordsList.innerHTML = filtered.map((c, idx) => {
+      const shortSha = c.sha.slice(0, 7);
+      const timeStr = c.commit?.author?.date ? formatLocalTime(new Date(c.commit.author.date)) : '';
+      const msg = (c.commit?.message || '').split('\n')[0];
+      const isHead = idx === 0;
+      return '<div class="rec-item">' +
+        '<div class="rec-top"><div><span class="badge ' + (isHead ? 'ok' : 'info') + '">' + shortSha + (isHead ? ' (HEAD)' : '') + '</span> <span class="rec-id">' + esc(timeStr) + '</span></div></div>' +
+        '<div class="rec-note">' + esc(msg) + '</div>' +
+        '<div class="btns">' +
+          '<button type="button" class="sm primary" data-cact="detail" data-sha="' + esc(c.sha) + '">查看变更文件</button>' +
+          (isHead ? '' : '<button type="button" class="sm ok" data-cact="rollback" data-sha="' + esc(c.sha) + '">时间线回退到此版本</button>') +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  async function rollbackToCommit(targetSha, label) {
+    const { owner, repo, branch, headSha } = ghState;
+    const targetCommit = await ghApi(`/repos/${owner}/${repo}/git/commits/${targetSha}`);
+    const targetTreeSha = targetCommit.tree.sha;
+    const msg = `revert: 回退 ${branch} 至 ${targetSha.slice(0, 7)}` + (label ? ` (${label})` : '');
+    const newCommit = await ghApi(`/repos/${owner}/${repo}/git/commits`, {
+      method: 'POST',
+      body: { message: msg, tree: targetTreeSha, parents: [headSha] }
+    });
+    await ghApi(`/repos/${owner}/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, {
+      method: 'PATCH',
+      body: { sha: newCommit.sha, force: false }
+    });
+    await connectRepo();
+    await loadCommits();
+    return newCommit;
   }
 
   // ---------- 事件绑定 ----------
-  document.getElementById('btn-stg-mode-batch').onclick = () => { stagingViewMode = 'batch'; renderStaging(simulateUnits(stagingItems)); };
-  document.getElementById('btn-stg-mode-file').onclick = () => { stagingViewMode = 'file'; renderStaging(simulateUnits(stagingItems)); };
-  document.getElementById('ver-sync-box').onchange = e => {
-    if (e.target.id === 'cb-auto-bump') { cfg.autoBump = e.target.checked; lsSet('cfg', cfg); }
+  document.querySelector('.tabs').addEventListener('click', e => {
+    const btn = e.target.closest('.tab-btn');
+    if (!btn) return;
+    const name = btn.getAttribute('data-tab');
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-tab') === name));
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
+    if (name === 'staging') loadStaging();
+    if (name === 'records') loadCommits().catch(err => showMsg(false, err.message));
+  });
+
+  document.getElementById('btn-connect').onclick = function() {
+    withBtnLoading(this, '连接中...', async () => {
+      await connectRepo();
+      await loadCommits();
+      showMsg(true, '已连接仓库 ' + ghState.owner + '/' + ghState.repo + ' [' + ghState.branch + ']');
+    }).catch(e => showMsg(false, '连接失败: ' + e.message));
+  };
+
+  document.getElementById('btn-merge-main').onclick = function() {
+    if (!ghState.connected) { showMsg(false, '请先连接 GitHub 仓库'); return; }
+    if (ghState.branch === 'main') { showMsg(false, '当前已在 main 分支，无需合并'); return; }
+    if (!confirm('确认将分支 [' + ghState.branch + '] 的最新代码合并到 [main] 正式分支吗？')) return;
+    withBtnLoading(this, '合并中...', async () => {
+      const res = await ghApi(`/repos/${ghState.owner}/${ghState.repo}/merges`, {
+        method: 'POST',
+        body: { base: 'main', head: ghState.branch, commit_message: 'chore: merge ' + ghState.branch + ' into main' }
+      });
+      if (res && res.sha) showMsg(true, '发布成功！已将 ' + ghState.branch + ' 合并至 main (' + res.sha.slice(0, 7) + ')');
+      else showMsg(true, 'main 分支已是最新，无需合并');
+    }).catch(e => showMsg(false, '合并失败: ' + e.message));
+  };
+
+  document.getElementById('btn-import-clip').onclick = function() {
+    withBtnLoading(this, '读取导入中...', async () => {
+      if (!navigator.clipboard || !navigator.clipboard.readText) throw new Error('当前浏览器不支持直接读取剪贴板，请手动粘贴');
+      const text = await navigator.clipboard.readText();
+      if (!text || !text.trim()) throw new Error('剪贴板为空');
+      await importPatchText(text);
+    }).catch(e => showMsg(false, e.message));
   };
 
   document.getElementById('btn-paste').onclick = () => {
-    navigator.clipboard?.readText().then(t => { document.getElementById('patch-input').value = t; }).catch(() => showMsg(false, '请长按输入框手动粘贴'));
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText().then(t => { ta.value = t; lsSet('draft_patch', t); }).catch(() => showMsg(false, '浏览器拦截了剪贴板读取，请长按输入框手动粘贴'));
+    } else showMsg(false, '请长按输入框手动粘贴');
   };
-  document.getElementById('btn-clear-input').onclick = () => { document.getElementById('patch-input').value = ''; };
-
+  document.getElementById('btn-clear-input').onclick = () => { ta.value = ''; lsSet('draft_patch', ''); msgBox.classList.remove('show'); };
   document.getElementById('btn-import').onclick = function() {
-    const raw = document.getElementById('patch-input').value;
-    withLoading(this, '拉取校验中...', async () => {
-      if (!cfg.repo || !cfg.token) throw new Error('请先在右上角「仓库设置」中配置仓库与 Token');
-      if (!treeCache.length) await syncBranchTree();
-      let parsed;
-      try { parsed = parsePatchToUnits(raw); }
-      catch (e) {
-        const seq = (stagingErrors.at(-1)?.seq || 0) + 1;
-        stagingErrors.push({ id: genId('err'), seq, time: fmtTime(), compactBody: e.message, fullBody: e.message });
-        lsSet('errors', stagingErrors); renderErrors();
-        throw e;
-      }
+    withBtnLoading(this, '校验导入中...', () => importPatchText(ta.value)).catch(e => showMsg(false, '导入失败: ' + e.message));
+  };
 
-      const candidates = parsed.map((u, i) => Object.assign({}, u, { id: genId('u'), origSeq: i + 1, isNewCandidate: true }));
-      await preloadFilesForUnits(stagingItems.concat(candidates));
-      const sim1 = simulateUnits(stagingItems.concat(candidates));
-      const resMap = new Map(sim1.unitResults.map(r => [r.id, r]));
-      const passed = [], failed = [];
-      candidates.forEach(c => {
-        const r = resMap.get(c.id);
-        if (r && r.ok) passed.push(c);
-        else failed.push({ u: c, reason: r?.statusText || '校验失败', hint: r?.hint || '' });
-      });
-
-      if (passed.length) {
-        const bId = genId('b'), bSeq = lsGet('batchSeq', 1); lsSet('batchSeq', bSeq + 1);
-        const nowText = fmtTime();
-        passed.forEach(p => {
-          delete p.isNewCandidate; delete p.origSeq;
-          p.batchId = bId; p.batchLabel = `导入 #${bSeq}`; p.importedAtText = nowText;
-          stagingItems.push(p);
-        });
-        lsSet('staging', stagingItems);
-      }
-
-      if (failed.length) {
-        const seq = (stagingErrors.at(-1)?.seq || 0) + 1;
-        const compactBody = failed.map((f, i) => `=== 失败 #${i+1} (原第 ${f.u.origSeq} 块) ===\n文件: ${f.u.file}\n原因: ${f.reason}${f.hint ? '\n'+f.hint : ''}`).join('\n\n');
-        const fullBody = failed.map((f, i) => `=== 失败 #${i+1} ===\n原因: ${f.reason}\n${f.hint}\n原代码:\n${formatUnitCode(f.u)}`).join('\n\n');
-        stagingErrors.push({ id: genId('err'), seq, time: fmtTime(), compactBody, fullBody });
-        lsSet('errors', stagingErrors);
-      }
-
-      document.getElementById('patch-input').value = '';
-      await refreshStaging(false);
-      if (passed.length && !failed.length) {
-        addLog('INFO', `成功导入 ${passed.length} 个代码块`);
-        showMsg(true, `导入成功！新增 ${passed.length} 块`);
-      } else if (passed.length && failed.length) {
-        addLog('WARN', `部分导入：成功 ${passed.length} 块，失败 ${failed.length} 块`);
-        showMsg(false, `已入队 ${passed.length} 块；另有 ${failed.length} 块失败已存入待修复列表`);
-      } else {
-        addLog('WARN', `导入失败：${failed.length} 块均未通过校验`);
-        showMsg(false, `0 块通过校验，报错已存入待修复列表`);
-      }
+  document.getElementById('btn-stg-mode-batch').onclick = () => { stagingViewMode = 'batch'; renderStaging(stagingState); };
+  document.getElementById('btn-stg-mode-file').onclick = () => { stagingViewMode = 'file'; renderStaging(stagingState); };
+  document.getElementById('btn-stg-recheck').onclick = function() {
+    withBtnLoading(this, '校验中...', async () => {
+      if (ghState.connected) await connectRepo();
+      else await loadStaging();
+      showMsg(true, '已完成重新校验');
     }).catch(e => showMsg(false, e.message));
+  };
+  document.getElementById('btn-stg-clear').onclick = () => {
+    if (!confirm('确认清空当前所有待提交文件吗？')) return;
+    saveStagingItems([]);
+    loadStaging();
+    showMsg(true, '队列已清空');
   };
 
   document.getElementById('btn-copy-ai-err').onclick = () => {
-    const txt = '请仅针对以下失败块修正后重新输出标准补丁（FILE:/CREATE:/REWRITE:/DELETE:）：\n\n' + stagingErrors.map(e => e.compactBody).join('\n\n');
-    copyText(txt, '已复制全部精简报错');
+    const txt = buildCombinedErrorReport('compact');
+    if (txt) copyText(txt, '已复制全部 ' + pendingErrors.length + ' 批精简报错');
   };
   document.getElementById('btn-copy-ai-err-full').onclick = () => {
-    copyText(stagingErrors.map(e => e.fullBody).join('\n\n'), '已复制全部完整报错');
+    const txt = buildCombinedErrorReport('full');
+    if (txt) copyText(txt, '已复制全部 ' + pendingErrors.length + ' 批完整报错');
   };
   document.getElementById('btn-clear-ai-err').onclick = () => {
-    if (!confirm('确认清空全部报错？')) return;
-    stagingErrors = []; lsSet('errors', []); renderErrors();
+    if (!pendingErrors.length || !confirm('确认清空当前全部暂存报错记录吗？')) return;
+    saveStagingErrors([]); renderStagingErrors([]); showMsg(true, '已清空全部报错记录');
   };
-  document.getElementById('import-err-list').onclick = e => {
-    const btn = e.target.closest('button[data-eact]'); if (!btn) return;
-    const act = btn.dataset.eact, eid = btn.dataset.eid;
-    if (act === 'copy') { const f = stagingErrors.find(x => x.id === eid); if (f) copyText(f.compactBody, '已复制本批报错'); }
-    if (act === 'del') { stagingErrors = stagingErrors.filter(x => x.id !== eid); lsSet('errors', stagingErrors); renderErrors(); }
-  };
-
-  document.getElementById('btn-stg-recheck').onclick = function() {
-    withLoading(this, '同步校验中...', () => refreshStaging(true)).then(() => showMsg(true, '已与 GitHub 最新分支同步并重新校验')).catch(e => showMsg(false, e.message));
-  };
-  document.getElementById('btn-stg-clear').onclick = () => {
-    if (!confirm('确认清空待提交队列？')) return;
-    stagingItems = []; lsSet('staging', []); refreshStaging(false);
-  };
-
-  document.getElementById('stg-files-view').onclick = e => {
-    const bBtn = e.target.closest('button[data-bact]');
-    if (bBtn) {
-      if (!confirm('移除该导入批次？')) return;
-      stagingItems = stagingItems.filter(x => (x.batchId || 'legacy') !== bBtn.dataset.bid);
-      lsSet('staging', stagingItems); refreshStaging(false); return;
+  importErrList.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-eact]');
+    if (!btn) return;
+    const act = btn.getAttribute('data-eact'), eid = btn.getAttribute('data-eid');
+    if (act === 'copy') {
+      const found = pendingErrors.find(x => x.id === eid);
+      if (found) copyText(found.compactText || '', '已复制报错 #' + found.seq);
+    } else if (act === 'del') {
+      const kept = loadStagingErrors().filter(x => x.id !== eid);
+      saveStagingErrors(kept); renderStagingErrors(kept); showMsg(true, '已移除该批报错');
     }
-    const btn = e.target.closest('button[data-fact]'); if (!btn) return;
-    const fact = btn.dataset.fact, file = btn.dataset.file, bid = btn.dataset.bid;
-    if (fact === 'del') {
-      if (!confirm(`确认移除 ${file}？`)) return;
-      stagingItems = bid ? stagingItems.filter(x => !(x.file === file && (x.batchId || 'legacy') === bid)) : stagingItems.filter(x => x.file !== file);
-      lsSet('staging', stagingItems); refreshStaging(false);
-    } else if (fact === 'preview') {
-      const sim = simulateUnits(stagingItems);
-      const fs = sim.fileSummaries.find(f => f.file === file);
-      if (!fs) return;
-      filePreviewState.file = file;
-      filePreviewState.diffText = fs.action === 'create' ? '=== 新建文件 ===\n' + fs.rawAfter : (fs.action === 'delete' ? '=== 删除文件 ===\n' + fs.rawBefore : buildUnifiedDiffPreview(fs.rawBefore, fs.rawAfter));
-      filePreviewState.afterText = fs.existedAfter ? fs.rawAfter : '(文件将被删除)';
-      const rMap = new Map(sim.unitResults.map(r => [r.id, r]));
-      filePreviewState.units = stagingItems.filter(u => u.file === file).map(u => ({ id: u.id, ok: rMap.get(u.id)?.ok ?? true, statusText: rMap.get(u.id)?.statusText || '', code: formatUnitCode(u) }));
-      document.getElementById('file-modal-title').textContent = file;
-      const cBox = document.getElementById('file-modal-conflict-box');
-      if (fs.hasError) { document.getElementById('file-modal-conflict-text').textContent = fs.errorText; cBox.classList.add('show'); }
-      else cBox.classList.remove('show');
-      applyFileModalMode('diff');
-      document.getElementById('file-modal').classList.add('show');
-    }
-  };
+  });
 
-  function applyFileModalMode(mode) {
-    filePreviewState.mode = mode;
-    document.getElementById('btn-file-mode-diff').className = 'sm' + (mode === 'diff' ? ' primary' : '');
-    document.getElementById('btn-file-mode-after').className = 'sm' + (mode === 'after' ? ' primary' : '');
-    document.getElementById('btn-file-mode-units').className = 'sm' + (mode === 'units' ? ' primary' : '');
-    const pre = document.getElementById('file-modal-content'), uDiv = document.getElementById('file-modal-units');
-    if (mode === 'units') {
-      pre.style.display = 'none'; uDiv.style.display = 'flex';
-      uDiv.innerHTML = filePreviewState.units.map((u, i) => `
-        <div class="unit-card ${u.ok ? '' : 'has-err'}">
-          <div class="unit-head">
-            <div><span class="badge muted">块 #${i+1}</span> <span class="badge ${u.ok ? 'ok' : 'err'}">${esc(u.statusText)}</span></div>
-            <button type="button" class="sm danger" data-del-uid="${esc(u.id)}">剔除此块</button>
-          </div>
-          <pre class="code-view" style="max-height:150px;">${esc(u.code)}</pre>
-        </div>`).join('');
-    } else {
-      uDiv.style.display = 'none'; pre.style.display = 'block';
-      pre.textContent = mode === 'after' ? filePreviewState.afterText : filePreviewState.diffText;
-    }
-  }
-  document.getElementById('btn-file-mode-diff').onclick = () => applyFileModalMode('diff');
-  document.getElementById('btn-file-mode-after').onclick = () => applyFileModalMode('after');
-  document.getElementById('btn-file-mode-units').onclick = () => applyFileModalMode('units');
-  document.getElementById('file-modal-units').onclick = e => {
-    const b = e.target.closest('button[data-del-uid]'); if (!b) return;
-    stagingItems = stagingItems.filter(u => u.id !== b.dataset.delUid);
-    lsSet('staging', stagingItems);
-    document.getElementById('file-modal').classList.remove('show');
-    refreshStaging(false);
-  };
-  document.getElementById('btn-file-copy').onclick = () => copyText(document.getElementById('file-modal-content').textContent, '已复制');
-  document.getElementById('btn-file-close').onclick = () => document.getElementById('file-modal').classList.remove('show');
+  // 提交到 GitHub
+  btnCommit.onclick = function() {
+    if (!ghState.connected) { showMsg(false, '请先连接 GitHub 仓库'); return; }
+    if (!confirm('确认将队列中 ' + stagingState.fileCount + ' 个文件（' + stagingState.totalCount + ' 块）原子提交到 [' + ghState.branch + '] 分支吗？')) return;
+    const cbBump = document.getElementById('cb-auto-bump');
+    const autoBump = cbBump ? !!cbBump.checked : false;
 
-  // ---------- 原子提交到 GitHub (Git Data API) ----------
-  document.getElementById('btn-commit').onclick = function() {
-    const branch = cfg.devBranch || 'dev';
-    if (!confirm(`确认将队列中的改动原子提交到分支 [${branch}] 吗？`)) return;
-    withLoading(this, '原子提交中...', async () => {
-      await syncBranchTree();
-      await preloadFilesForUnits(stagingItems);
-      const sim = simulateUnits(stagingItems);
-      if (!sim.canCommit) throw new Error('同步最新分支后发现冲突，请检查队列');
+    withBtnLoading(btnCommit, '原子提交中...', async () => {
+      const items = loadStagingItems();
+      const sim = simulateUnits(items);
+      if (!sim.canCommit) throw new Error('队列为空或存在冲突，无法提交');
 
       const targets = sim.fileSummaries.map(f => ({ file: f.file, existedAfter: f.existedAfter, rawAfter: f.rawAfter }));
       const pv = sim.projectVersion;
-      if (cfg.autoBump && !pv.stagedBumped && pv.nextPatch) {
-        const bump = (rel, fn) => {
-          const idx = targets.findIndex(t => t.file === rel);
-          const raw = idx >= 0 ? (targets[idx].existedAfter ? targets[idx].rawAfter : '') : (fileCache.get(rel)?.existed ? fileCache.get(rel).content : '');
-          if (!raw) return;
-          const next = fn(raw);
-          if (next !== raw) { if (idx >= 0) targets[idx].rawAfter = next; else targets.push({ file: rel, existedAfter: true, rawAfter: next }); }
-        };
-        bump('manifest.json', r => r.replace(/("version"\s*:\s*")([^"]+)(")/, `$1${pv.nextPatch}$3`));
-        bump('src/utils.js', r => r.replace(/(export\s+const\s+APP_VERSION\s*=\s*['"])v?([^'"]+)(['"])/, `$1v${pv.nextPatch}$3`));
+      let fallbackTag = pv.suggestedTag;
+      if (autoBump && !pv.stagedBumped && pv.nextPatch) {
+        applyAutoBumpTargets(targets, pv.nextPatch);
+        fallbackTag = 'v' + pv.nextPatch;
       }
 
-      const commitData = await ghApi(`/git/commits/${headCommitSha}`);
-      const treeEntries = await Promise.all(targets.map(async t => {
-        if (!t.existedAfter) return { path: t.file, mode: '100644', type: 'blob', sha: null };
-        const blob = await ghApi('/git/blobs', { method: 'POST', body: { content: t.rawAfter, encoding: 'utf-8' } });
-        return { path: t.file, mode: '100644', type: 'blob', sha: blob.sha };
-      }));
+      const versionTag = consumeNextVersionTag(verTagInput.value, fallbackTag);
+      const autoNote = '更新 ' + targets.map(t => t.file).slice(0, 3).join(', ') + (targets.length > 3 ? ' 等 ' + targets.length + ' 个文件' : '');
+      const note = verNoteInput.value.trim() || pv.suggestedNote || autoNote;
+      const commitMsg = `${versionTag}: ${note}`;
 
-      const newTree = await ghApi('/git/trees', { method: 'POST', body: { base_tree: commitData.tree.sha, tree: treeEntries } });
-      const tag = document.getElementById('ver-tag').value.trim();
-      const note = document.getElementById('ver-note').value.trim();
-      const msg = (tag ? `[${tag}] ` : '') + (note || `Patch ${targets.length} file(s) via Web Patcher`);
-      const newCommit = await ghApi('/git/commits', { method: 'POST', body: { message: msg, tree: newTree.sha, parents: [headCommitSha] } });
-      await ghApi(`/git/refs/heads/${encodeURIComponent(branch)}`, { method: 'PATCH', body: { sha: newCommit.sha } });
+      const treeEntries = [];
+      for (const t of targets) {
+        if (!t.existedAfter) {
+          treeEntries.push({ path: t.file, mode: '100644', type: 'blob', sha: null });
+        } else {
+          const blob = await ghApi(`/repos/${ghState.owner}/${ghState.repo}/git/blobs`, {
+            method: 'POST',
+            body: { content: utf8ToBase64(t.rawAfter), encoding: 'base64' }
+          });
+          treeEntries.push({ path: t.file, mode: '100644', type: 'blob', sha: blob.sha });
+        }
+      }
 
-      stagingItems = []; lsSet('staging', []);
-      document.getElementById('ver-tag').value = ''; document.getElementById('ver-note').value = '';
-      await refreshStaging(true);
-      addLog('SUCCESS', `原子提交成功 -> ${branch} (${newCommit.sha.slice(0,7)}): ${msg}`);
-      showMsg(true, `提交成功！[${branch}] 已更新至 ${newCommit.sha.slice(0,7)}`);
-    }).catch(e => { addLog('ERROR', '提交失败: ' + e.message); showMsg(false, e.message); });
+      const newCommit = await commitTreeChanges(commitMsg, treeEntries);
+      saveStagingItems([]);
+      verTagInput.value = ''; verNoteInput.value = '';
+      lsSet('draft_verTag', ''); lsSet('draft_verNote', '');
+      await connectRepo();
+      await loadCommits();
+      showMsg(true, '提交成功！[' + versionTag + '] -> ' + newCommit.sha.slice(0, 7));
+    }).catch(e => showMsg(false, '提交失败: ' + e.message));
   };
 
-  // ---------- 发布到 main (Merge API) ----------
-  document.getElementById('btn-publish-main').onclick = function() {
-    const devB = cfg.devBranch || 'dev', mainB = cfg.mainBranch || 'main';
-    if (!confirm(`确认将 [${devB}] 分支的已测试代码合并发布到 [${mainB}] 分支吗？`)) return;
-    withLoading(this, '合并发布中...', async () => {
-      const res = await ghApi('/merges', { method: 'POST', body: { base: mainB, head: devB, commit_message: `Release: merge ${devB} into ${mainB}` } });
-      addLog('SUCCESS', `已将 ${devB} 合并发布到 ${mainB} (${res.sha?.slice(0,7) || 'up-to-date'})`);
-      showMsg(true, `发布成功！${devB} 已合并到 ${mainB}`);
-    }).catch(e => { addLog('ERROR', '合并发布失败: ' + e.message); showMsg(false, '合并失败: ' + e.message); });
-  };
-
-  // ---------- Commit 历史与时间线回退 ----------
-  async function loadCommits() {
-    if (!cfg.repo || !cfg.token) return;
-    const branch = cfg.devBranch || 'dev';
-    allCommits = await ghApi(`/commits?sha=${encodeURIComponent(branch)}&per_page=30`);
-    document.getElementById('tab-rec-count').textContent = String(allCommits.length);
-    renderCommits();
-  }
-  function renderCommits() {
-    const q = (document.getElementById('rec-search').value || '').trim().toLowerCase();
-    const list = allCommits.filter(c => !q || c.sha.includes(q) || c.commit.message.toLowerCase().includes(q));
-    document.getElementById('records-list').innerHTML = list.map(c => `
-      <div class="rec-item">
-        <div class="rec-top">
-          <div><span class="badge info">${c.sha.slice(0,7)}</span> <span class="rec-id">${fmtTime(new Date(c.commit.author.date))}</span></div>
-          <div class="btns">
-            <button type="button" class="sm" data-cact="detail" data-sha="${c.sha}">查看改动</button>
-            <button type="button" class="sm ok" data-cact="rollback" data-sha="${c.sha}">回退到此状态</button>
-          </div>
-        </div>
-        <div class="rec-note">${esc(c.commit.message)}</div>
-      </div>`).join('') || '<div class="empty">暂无 Commit 记录</div>';
-  }
-  document.getElementById('rec-search').oninput = renderCommits;
-  document.getElementById('btn-rec-refresh').onclick = function() { withLoading(this, '刷新中...', loadCommits).catch(e => showMsg(false, e.message)); };
-
-  async function rollbackToSha(targetSha, label) {
-    const branch = cfg.devBranch || 'dev';
-    const refData = await ghApi(`/git/ref/heads/${encodeURIComponent(branch)}`);
-    const curSha = refData.object.sha;
-    const targetCommit = await ghApi(`/git/commits/${targetSha}`);
-    const newCommit = await ghApi('/git/commits', {
-      method: 'POST',
-      body: { message: `Rollback ${branch} to ${targetSha.slice(0,7)} (${label})`, tree: targetCommit.tree.sha, parents: [curSha] }
-    });
-    await ghApi(`/git/refs/heads/${encodeURIComponent(branch)}`, { method: 'PATCH', body: { sha: newCommit.sha } });
-    addLog('SUCCESS', `时间线回退至 ${targetSha.slice(0,7)} -> 新提交 ${newCommit.sha.slice(0,7)}`);
-    await refreshStaging(true); await loadCommits();
-    showMsg(true, `已安全回退至 ${targetSha.slice(0,7)} 状态`);
-  }
-
-  document.getElementById('btn-undo').onclick = function() {
-    if (allCommits.length < 2) { showMsg(false, '请先刷新历史记录，且至少需要 2 条 Commit 才能撤回'); return; }
-    const prev = allCommits[1];
-    if (!confirm(`确认撤回最近一次提交，恢复到 [${prev.sha.slice(0,7)}] ${prev.commit.message} 的状态吗？`)) return;
-    withLoading(this, '撤回中...', () => rollbackToSha(prev.sha, 'undo latest')).catch(e => showMsg(false, e.message));
-  };
-
-  document.getElementById('records-list').onclick = e => {
-    const btn = e.target.closest('button[data-cact]'); if (!btn) return;
-    const sha = btn.dataset.sha;
-    if (btn.dataset.cact === 'rollback') {
-      if (!confirm(`确认将 [${cfg.devBranch}] 回退到 Commit ${sha.slice(0,7)} 的文件状态吗？（会生成一条新的回退 Commit）`)) return;
-      withLoading(btn, '回退中...', () => rollbackToSha(sha, 'timeline')).catch(e => showMsg(false, e.message));
-    } else if (btn.dataset.cact === 'detail') {
-      withLoading(btn, '加载中...', async () => {
-        const d = await ghApi(`/commits/${sha}`);
-        document.getElementById('detail-title').textContent = `Commit ${sha.slice(0,7)}`;
-        document.getElementById('detail-body').innerHTML = `<div class="meta">${esc(d.commit.message)}</div>` +
-          (d.files || []).map(f => `<div class="stack-item"><div class="stack-main"><div class="stack-file">${esc(f.filename)}</div><div class="stack-sub"><span class="badge info">${f.status}</span><span class="badge muted">+${f.additions}/-${f.deletions}</span></div></div></div>`).join('');
-        document.getElementById('detail-modal').classList.add('show');
-      }).catch(e => showMsg(false, e.message));
+  // 队列文件操作 & 预览弹窗
+  stgFilesView.addEventListener('click', e => {
+    const batchBtn = e.target.closest('button[data-bact]');
+    if (batchBtn) {
+      const bid = batchBtn.getAttribute('data-batch-id');
+      if (!confirm('确认移除该导入批次的所有待提交代码块吗？')) return;
+      const items = loadStagingItems();
+      const kept = items.filter(x => (x.batchId || x.batchLabel || 'legacy') !== bid);
+      saveStagingItems(kept); loadStaging();
+      showMsg(true, '已移除该批次（共 ' + (items.length - kept.length) + ' 块）');
+      return;
     }
-  };
-  document.getElementById('btn-detail-close').onclick = () => document.getElementById('detail-modal').classList.remove('show');
+    const btn = e.target.closest('button[data-fact]');
+    if (!btn) return;
+    const fact = btn.getAttribute('data-fact'), file = btn.getAttribute('data-file'), batchId = btn.getAttribute('data-batch-id') || '';
+    if (fact === 'preview') {
+      openStagingFilePreview(file, 'diff');
+    } else if (fact === 'del') {
+      if (!confirm('确认从队列移除 [' + file + '] 吗？')) return;
+      const items = loadStagingItems();
+      const kept = batchId ? items.filter(x => !(x.file === file && (x.batchId || x.batchLabel || 'legacy') === batchId)) : items.filter(x => x.file !== file);
+      saveStagingItems(kept); loadStaging();
+      showMsg(true, '已移除文件 ' + file);
+    }
+  });
 
-  // ---------- 代码打包发 AI ----------
-  function renderPack() {
-    const q = (document.getElementById('pack-search').value || '').trim().toLowerCase();
+  function applyFileModalMode(mode) {
+    filePreviewState.mode = mode;
+    btnFileDiff.className = 'sm' + (mode === 'diff' ? ' primary' : '');
+    btnFileAfter.className = 'sm' + (mode === 'after' ? ' primary' : '');
+    btnFileUnits.className = 'sm' + (mode === 'units' ? ' primary' : '');
+    if (mode === 'units') {
+      fileModalContent.style.display = 'none'; fileModalUnits.style.display = 'flex';
+      document.getElementById('btn-file-copy').style.display = 'none';
+      fileModalUnits.innerHTML = (filePreviewState.units || []).map((u, i) => {
+        const stBadge = u.ok ? '<span class="badge ok">' + esc(u.statusText || '通过') + '</span>' : '<span class="badge err">' + esc(u.statusText || '冲突') + '</span>';
+        const bBadge = u.batchLabel ? '<span class="badge info">' + esc(u.batchLabel) + '</span>' : '';
+        return '<div class="unit-card' + (u.ok ? '' : ' has-err') + '"><div class="unit-head"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"><span class="badge muted">块 #' + (i + 1) + '</span>' + bBadge + stBadge + '</div><button type="button" class="sm danger" data-del-unit="' + esc(u.id) + '">剔除此块</button></div><pre class="code-view" style="max-height:160px;">' + esc(u.codeText || '') + '</pre></div>';
+      }).join('') || '<div class="empty">暂无代码块</div>';
+    } else {
+      fileModalUnits.style.display = 'none'; fileModalContent.style.display = 'block';
+      document.getElementById('btn-file-copy').style.display = 'inline-block';
+      fileModalContent.textContent = mode === 'after' ? filePreviewState.afterText : filePreviewState.diffText;
+    }
+  }
+
+  function openStagingFilePreview(file, preferMode) {
+    const items = loadStagingItems();
+    const sim = simulateUnits(items);
+    const found = sim.fileSummaries.find(f => f.file === file);
+    if (!found) { showMsg(false, '队列中未找到该文件'); return; }
+    const beforeText = found.existedBefore ? normalizeLF(found.rawBefore) : '';
+    const afterText = found.existedAfter ? normalizeLF(found.rawAfter) : '(文件将被删除)';
+    const diffText = found.action === 'create' ? '=== 新建文件 ===\n' + afterText : (found.action === 'delete' ? '=== 删除文件 ===\n' + beforeText : buildUnifiedDiffPreview(beforeText, afterText));
+    const conflictText = sim.unitResults.filter(u => u.file === file && !u.ok).map(u => '#' + u.index + ': ' + u.statusText + (u.snippet ? '\n定位片段: ' + u.snippet : '')).join('\n\n');
+    const resById = new Map(sim.unitResults.map(r => [r.id, r]));
+    const units = items.filter(u => u.file === file).map(u => {
+      const r = resById.get(u.id);
+      return { id: u.id, ok: r ? Boolean(r.ok) : true, statusText: r ? r.statusText : '', batchLabel: u.batchLabel || '', codeText: formatUnitAsPatchCode(u) };
+    });
+    filePreviewState = { file, diffText, afterText, units, mode: preferMode || 'diff' };
+    document.getElementById('file-modal-title').textContent = file + ' (待提交预览)';
+    if (conflictText) { fileModalConflictText.textContent = conflictText; fileModalConflictBox.classList.add('show'); }
+    else fileModalConflictBox.classList.remove('show');
+    btnFileDiff.style.display = 'inline-block'; btnFileAfter.style.display = 'inline-block'; btnFileUnits.style.display = 'inline-block';
+    btnFileUnits.textContent = '代码块 (' + units.length + ')';
+    applyFileModalMode(preferMode || 'diff');
+    fileModal.classList.add('show');
+  }
+
+  btnFileDiff.onclick = () => applyFileModalMode('diff');
+  btnFileAfter.onclick = () => applyFileModalMode('after');
+  btnFileUnits.onclick = () => applyFileModalMode('units');
+  fileModalUnits.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-del-unit]');
+    if (!btn) return;
+    if (!confirm('确认剔除这单个代码块吗？')) return;
+    const uid = btn.getAttribute('data-del-unit');
+    const kept = loadStagingItems().filter(x => x.id !== uid);
+    saveStagingItems(kept);
+    loadStaging().then(() => {
+      if (!kept.some(x => x.file === filePreviewState.file)) { fileModal.classList.remove('show'); showMsg(true, '已剔除该文件最后一个代码块'); }
+      else { openStagingFilePreview(filePreviewState.file, 'units'); showMsg(true, '已剔除并重新校验'); }
+    });
+  });
+
+  // 提交记录操作 & 撤回
+  recordsList.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-cact]');
+    if (!btn) return;
+    const act = btn.getAttribute('data-cact'), sha = btn.getAttribute('data-sha');
+    if (act === 'detail') {
+      withBtnLoading(btn, '加载中...', async () => {
+        const commit = await ghApi(`/repos/${ghState.owner}/${ghState.repo}/commits/${sha}`);
+        document.getElementById('detail-title').textContent = '提交详情 · ' + sha.slice(0, 7);
+        const filesHtml = (commit.files || []).map(f =>
+          '<div class="stack-item"><div class="stack-main"><div class="stack-file">' + esc(f.filename) + '</div><div class="stack-sub"><span class="badge info">' + esc(f.status) + '</span><span class="badge muted">+' + f.additions + ' / -' + f.deletions + '</span></div></div>' +
+          '<div class="btns"><button type="button" class="sm" data-view-patch="' + esc(f.filename) + '">Diff</button></div></div>'
+        ).join('');
+        detailBody.innerHTML = '<div class="meta">' + esc(commit.commit?.message || '') + '</div>' + filesHtml;
+        detailBody._files = commit.files || [];
+        detailModal.classList.add('show');
+      }).catch(err => showMsg(false, err.message));
+    } else if (act === 'rollback') {
+      if (!confirm('确认将 [' + ghState.branch + '] 分支时间线回退到提交 ' + sha.slice(0, 7) + ' 吗？')) return;
+      withBtnLoading(btn, '回退中...', async () => {
+        const nc = await rollbackToCommit(sha);
+        showMsg(true, '已回退至 ' + sha.slice(0, 7) + '，生成新提交 ' + nc.sha.slice(0, 7));
+      }).catch(err => showMsg(false, err.message));
+    }
+  });
+
+  detailBody.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-view-patch]');
+    if (!btn) return;
+    const fname = btn.getAttribute('data-view-patch');
+    const found = (detailBody._files || []).find(f => f.filename === fname);
+    btnFileDiff.style.display = 'none'; btnFileAfter.style.display = 'none'; btnFileUnits.style.display = 'none';
+    fileModalUnits.style.display = 'none'; fileModalContent.style.display = 'block';
+    document.getElementById('btn-file-copy').style.display = 'inline-block';
+    fileModalConflictBox.classList.remove('show');
+    document.getElementById('file-modal-title').textContent = fname + ' (历史 Diff)';
+    fileModalContent.textContent = (found && found.patch) ? found.patch : '（无文本 Diff 或文件过大）';
+    fileModal.classList.add('show');
+  });
+
+  btnUndo.onclick = function() {
+    if (!ghState.connected || allCommits.length < 2) { showMsg(false, '没有可撤回的上一条提交'); return; }
+    const prevSha = allCommits[1].sha;
+    if (!confirm('确认撤回最近一次提交，恢复到 ' + prevSha.slice(0, 7) + ' 的状态吗？')) return;
+    withBtnLoading(btnUndo, '撤回中...', async () => {
+      const nc = await rollbackToCommit(prevSha, '撤回最近提交');
+      showMsg(true, '已撤回最近提交，新提交: ' + nc.sha.slice(0, 7));
+    }).catch(e => showMsg(false, '撤回失败: ' + e.message));
+  };
+
+  document.getElementById('rec-search').addEventListener('input', renderCommits);
+  document.getElementById('btn-rec-refresh').onclick = function() { withBtnLoading(this, '刷新中...', loadCommits).catch(e => showMsg(false, e.message)); };
+  document.getElementById('btn-detail-close').onclick = () => detailModal.classList.remove('show');
+  document.getElementById('btn-file-close').onclick = () => fileModal.classList.remove('show');
+  document.getElementById('btn-file-copy').onclick = () => copyText(fileModalContent.textContent || '', '已复制内容');
+  detailModal.addEventListener('click', e => { if (e.target === detailModal) detailModal.classList.remove('show'); });
+  fileModal.addEventListener('click', e => { if (e.target === fileModal) fileModal.classList.remove('show'); });
+
+  // ---------- 打包代码发 AI ----------
+  function formatKb(bytes) { return bytes < 1024 ? bytes + 'B' : (bytes / 1024).toFixed(1) + 'KB'; }
+  function formatTok(bytes) { const t = Math.round((bytes || 0) / 3.2); return t >= 1000 ? ('~' + (t / 1000).toFixed(1) + 'k tok') : ('~' + t + ' tok'); }
+  function getPackVisibleIndices() {
+    const q = (packSearchInput.value || '').trim().toLowerCase();
+    const out = [];
+    for (let i = 0; i < packFilesState.length; i++) {
+      const it = packFilesState[i];
+      if (packOnlyExcl && !it.defaultExcluded) continue;
+      if (!q || it.file.toLowerCase().includes(q)) out.push(i);
+    }
+    return out;
+  }
+  function renderPackFiles() {
     let cnt = 0, bytes = 0, exclCnt = 0;
     packFilesState.forEach(it => { if (it.checked) { cnt++; bytes += it.size; } if (it.defaultExcluded) exclCnt++; });
-    document.getElementById('btn-pack-filter-excl').textContent = `仅看默认不选 (${exclCnt})`;
-    const vis = packFilesState.filter(it => (!packOnlyExcl || it.defaultExcluded) && (!q || it.file.toLowerCase().includes(q)));
-    document.getElementById('pack-file-list').innerHTML = vis.map(it => `
-      <div class="pack-row">
-        <label class="pack-row-label"><input type="checkbox" data-pfile="${esc(it.file)}" ${it.checked ? 'checked' : ''} /><span class="pack-row-name">${esc(it.file)}</span></label>
-        <div class="pack-row-meta"><span class="badge muted">${(it.size/1024).toFixed(1)}KB</span></div>
-      </div>`).join('') || '<div class="empty">无匹配文件</div>';
-    document.getElementById('pack-stats').textContent = `已选 ${cnt} 个文件 (${(bytes/1024).toFixed(1)}KB · ~${(Math.round(bytes/3.2)/1000).toFixed(1)}k tok)`;
+    const filterBtn = document.getElementById('btn-pack-filter-excl');
+    filterBtn.textContent = '仅看默认不选 (' + exclCnt + ')';
+    filterBtn.className = 'sm ' + (packOnlyExcl ? 'warn' : '');
+    const vis = getPackVisibleIndices();
+    packFileList.innerHTML = vis.map(idx => {
+      const it = packFilesState[idx];
+      const exclBtn = '<button type="button" class="sm ' + (it.defaultExcluded ? 'warn' : '') + '" data-pack-excl="' + idx + '">' + (it.defaultExcluded ? '默认不选' : '设为默认不选') + '</button>';
+      return '<div class="pack-row"><label class="pack-row-label"><input type="checkbox" data-pidx="' + idx + '" ' + (it.checked ? 'checked' : '') + ' /><span class="pack-row-name">' + esc(it.file) + '</span></label><div class="pack-row-meta"><span class="badge muted">' + formatKb(it.size) + ' · ' + formatTok(it.size) + '</span>' + exclBtn + '</div></div>';
+    }).join('') || '<div class="empty">未匹配到项目文件</div>';
+    packStats.textContent = '已选 ' + cnt + ' 个文件 (' + formatKb(bytes) + ' · ' + formatTok(bytes) + ')';
   }
 
-  document.getElementById('btn-open-pack').onclick = function() {
-    withLoading(this, '扫描中...', async () => {
-      await syncBranchTree();
-      const candidates = treeCache.filter(t => {
-        const ext = t.path.slice(t.path.lastIndexOf('.')).toLowerCase();
-        return PACK_TEXT_EXTS.has(ext) && (t.size || 0) <= 512 * 1024;
-      });
-      if (!packExcluded) packExcluded = candidates.filter(f => PACK_SKIP_NAMES.has(f.path.split('/').pop())).map(f => f.path);
-      const exclSet = new Set(packExcluded);
-      packFilesState = candidates.map(f => ({ file: f.path, size: f.size || 0, defaultExcluded: exclSet.has(f.path), checked: !exclSet.has(f.path) }));
-      document.getElementById('cb-pack-guide').checked = lsGet('packGuide', true);
-      renderPack();
-      document.getElementById('pack-modal').classList.add('show');
-    }).catch(e => showMsg(false, e.message));
+  document.getElementById('btn-open-pack').onclick = () => {
+    if (!ghState.connected) { showMsg(false, '请先连接 GitHub 仓库'); return; }
+    packModal.classList.add('show'); packSearchInput.value = ''; packOnlyExcl = false;
+    const meta = loadMeta();
+    let exclArr = Array.isArray(meta.packExcluded) ? meta.packExcluded : null;
+    const list = [];
+    for (const [file, info] of ghState.treeMap.entries()) {
+      const parts = file.split('/');
+      if (parts.some(p => PACK_IGNORE_DIRS.has(p))) continue;
+      const ext = (file.match(/\.[^.]+$/) || [''])[0].toLowerCase();
+      if (!PACK_TEXT_EXTS.has(ext) || info.size > 1024 * 1024) continue;
+      list.push({ file, name: parts[parts.length - 1], size: info.size });
+    }
+    list.sort((a, b) => a.file.localeCompare(b.file));
+    if (!exclArr) {
+      exclArr = list.filter(f => PACK_BUILTIN_SKIP_NAMES.has(f.name) || f.size > 250 * 1024).map(f => f.file);
+      meta.packExcluded = exclArr; saveMeta(meta);
+    }
+    const exclSet = new Set(exclArr);
+    packFilesState = list.map(f => ({ file: f.file, size: f.size, defaultExcluded: exclSet.has(f.file), checked: !exclSet.has(f.file) }));
+    renderPackFiles();
   };
-  document.getElementById('pack-search').oninput = renderPack;
-  document.getElementById('btn-pack-filter-excl').onclick = () => { packOnlyExcl = !packOnlyExcl; renderPack(); };
-  document.getElementById('pack-file-list').onchange = e => {
-    const f = packFilesState.find(x => x.file === e.target.dataset.pfile);
-    if (f) { f.checked = e.target.checked; renderPack(); }
-  };
-  document.getElementById('btn-pack-all').onclick = () => { packFilesState.forEach(f => f.checked = true); renderPack(); };
-  document.getElementById('btn-pack-none').onclick = () => { packFilesState.forEach(f => f.checked = false); renderPack(); };
-  document.getElementById('btn-pack-src').onclick = () => { packFilesState.forEach(f => f.checked = !f.defaultExcluded); renderPack(); };
-  document.getElementById('btn-pack-invert').onclick = () => { packFilesState.forEach(f => f.checked = !f.checked); renderPack(); };
+
+  packSearchInput.addEventListener('input', renderPackFiles);
+  document.getElementById('btn-pack-filter-excl').onclick = () => { packOnlyExcl = !packOnlyExcl; renderPackFiles(); };
+  document.getElementById('btn-pack-close').onclick = () => packModal.classList.remove('show');
+  packModal.addEventListener('click', e => { if (e.target === packModal) packModal.classList.remove('show'); });
+  packFileList.addEventListener('change', e => {
+    const idx = Number(e.target.getAttribute('data-pidx'));
+    if (!isNaN(idx) && packFilesState[idx]) { packFilesState[idx].checked = !!e.target.checked; renderPackFiles(); }
+  });
+  packFileList.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-pack-excl]');
+    if (!btn) return;
+    const item = packFilesState[Number(btn.getAttribute('data-pack-excl'))];
+    if (!item) return;
+    const meta = loadMeta();
+    const cur = new Set(Array.isArray(meta.packExcluded) ? meta.packExcluded : []);
+    if (cur.has(item.file)) { cur.delete(item.file); item.defaultExcluded = false; }
+    else { cur.add(item.file); item.defaultExcluded = true; item.checked = false; }
+    meta.packExcluded = Array.from(cur); saveMeta(meta); renderPackFiles();
+  });
+  document.getElementById('btn-pack-all').onclick = () => { packFilesState.forEach(f => f.checked = true); renderPackFiles(); };
+  document.getElementById('btn-pack-none').onclick = () => { packFilesState.forEach(f => f.checked = false); renderPackFiles(); };
+  document.getElementById('btn-pack-src').onclick = () => { packFilesState.forEach(f => f.checked = !f.defaultExcluded); renderPackFiles(); };
+  document.getElementById('btn-pack-index').onclick = () => { const idx = { 'AI_GUIDE.md': 1, 'index.js': 1, 'manifest.json': 1 }; packFilesState.forEach(f => f.checked = !!idx[f.file]); renderPackFiles(); };
+  document.getElementById('btn-pack-invert').onclick = () => { getPackVisibleIndices().forEach(i => packFilesState[i].checked = !packFilesState[i].checked); renderPackFiles(); };
   document.getElementById('btn-pack-save-excl').onclick = () => {
-    packExcluded = packFilesState.filter(f => !f.checked).map(f => f.file);
-    lsSet('packExcluded', packExcluded);
-    packFilesState.forEach(f => f.defaultExcluded = !f.checked);
-    renderPack(); showMsg(true, '已保存默认不选规则');
+    const unchecked = packFilesState.filter(f => !f.checked).map(f => f.file);
+    const meta = loadMeta(); meta.packExcluded = unchecked; saveMeta(meta);
+    const set = new Set(unchecked); packFilesState.forEach(f => f.defaultExcluded = set.has(f.file));
+    renderPackFiles(); showMsg(true, '已将未选中的 ' + unchecked.length + ' 个文件设为默认不勾选');
   };
-  document.getElementById('btn-pack-close').onclick = () => document.getElementById('pack-modal').classList.remove('show');
+  document.getElementById('btn-pack-reset-excl').onclick = () => {
+    const meta = loadMeta(); meta.packExcluded = []; saveMeta(meta);
+    packOnlyExcl = false; packFilesState.forEach(f => { f.defaultExcluded = false; f.checked = false; });
+    renderPackFiles(); showMsg(true, '已重置默认规则');
+  };
 
-  async function buildPackBundle(btn) {
+  const PACK_AI_GUIDE_HEADER = [
+    '【AI 开发增量输出规范】',
+    '请严格按以下补丁格式输出修改，确保 SEARCH 块与当前代码逐字一致；修改较多时请智能分批输出以便逐批导入：',
+    '- 修改已有文件：FILE: 路径 + <<<<<<< SEARCH / ======= / >>>>>>> REPLACE',
+    '- 新建文件：CREATE: 路径 + <<<<<<< CONTENT / >>>>>>> END',
+    '- 覆盖文件：REWRITE: 路径 + <<<<<<< CONTENT / >>>>>>> END',
+    '- 删除文件：DELETE: 路径',
+    '若未指定目标版本号且改动了扩展源码，请按 AI_GUIDE.md 规则自动递增最小版本号并同步 manifest.json、src/utils.js 与 CHANGELOG.md。',
+    ''
+  ].join('\n');
+
+  async function requestPackBundle(btn, cb) {
     const chosen = packFilesState.filter(f => f.checked).map(f => f.file);
-    if (!chosen.length) throw new Error('请至少选择一个文件');
-    let out = '';
-    if (document.getElementById('cb-pack-guide').checked) {
-      lsSet('packGuide', true);
-      out += '【AI 开发增量输出规范】\n请严格按以下补丁格式输出修改，确保 SEARCH 块与当前代码逐字一致：\n- 修改已有文件：FILE: 路径 + <<<<<<< SEARCH / ======= / >>>>>>> REPLACE\n- 新建文件：CREATE: 路径 + <<<<<<< CONTENT / >>>>>>> END\n- 覆盖文件：REWRITE: 路径 + <<<<<<< CONTENT / >>>>>>> END\n- 删除文件：DELETE: 路径\n\n';
-    } else lsSet('packGuide', false);
-    const contents = await Promise.all(chosen.map(async p => {
-      const f = await fetchRemoteFile(p);
-      return `===== FILE: ${p} =====\n${normalizeLF(f.content)}\n`;
-    }));
-    return out + contents.join('\n');
+    if (!chosen.length) { showMsg(false, '请至少勾选一个文件'); return; }
+    withBtnLoading(btn, '拉取打包中...', async () => {
+      await ensureFilesLoaded(chosen);
+      const chunks = chosen.map(rel => '===== FILE: ' + rel + ' =====\n' + normalizeLF(ghState.fileCache.get(rel) || '') + '\n');
+      let content = chunks.join('\n');
+      if (cbPackGuide.checked) content = PACK_AI_GUIDE_HEADER + '\n' + content;
+      cb({ fileCount: chosen.length, content, totalBytes: new Blob([content]).size });
+    }).catch(e => showMsg(false, '打包失败: ' + e.message));
   }
+
   document.getElementById('btn-pack-copy').onclick = function() {
-    withLoading(this, '打包中...', () => buildPackBundle(this)).then(txt => copyText(txt, '已复制打包内容')).catch(e => showMsg(false, e.message));
+    requestPackBundle(this, res => copyText(res.content, '已复制 ' + res.fileCount + ' 个文件打包文本 (' + formatKb(res.totalBytes) + ')'));
   };
   document.getElementById('btn-pack-download').onclick = function() {
-    withLoading(this, '打包中...', () => buildPackBundle(this)).then(txt => {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
-      a.download = 'codebase_pack.txt'; a.click(); showMsg(true, '已下载 codebase_pack.txt');
-    }).catch(e => showMsg(false, e.message));
+    requestPackBundle(this, res => {
+      const blob = new Blob([res.content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'codebase_pack.txt';
+      document.body.appendChild(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 100);
+      showMsg(true, '已下载 codebase_pack.txt (' + res.fileCount + ' 个文件)');
+    });
   };
 
-  // ---------- 仓库设置与标签页 ----------
-  document.getElementById('btn-open-cfg').onclick = () => {
-    document.getElementById('cfg-repo').value = cfg.repo || '';
-    document.getElementById('cfg-token').value = cfg.token || '';
-    document.getElementById('cfg-dev-branch').value = cfg.devBranch || 'dev';
-    document.getElementById('cfg-main-branch').value = cfg.mainBranch || 'main';
-    document.getElementById('cfg-modal').classList.add('show');
-  };
-  document.getElementById('btn-cfg-close').onclick = () => document.getElementById('cfg-modal').classList.remove('show');
-  document.getElementById('btn-cfg-save').onclick = function() {
-    cfg.repo = document.getElementById('cfg-repo').value.trim();
-    cfg.token = document.getElementById('cfg-token').value.trim();
-    cfg.devBranch = document.getElementById('cfg-dev-branch').value.trim() || 'dev';
-    cfg.mainBranch = document.getElementById('cfg-main-branch').value.trim() || 'main';
-    lsSet('cfg', cfg);
-    withLoading(this, '连接中...', () => refreshStaging(true)).then(() => {
-      document.getElementById('cfg-modal').classList.remove('show');
-      showMsg(true, '连接成功！');
-    }).catch(e => showMsg(false, '连接失败: ' + e.message));
-  };
-  document.getElementById('btn-cfg-create-dev').onclick = function() {
-    withLoading(this, '创建中...', async () => {
-      const mainRef = await ghApi(`/git/ref/heads/${encodeURIComponent(cfg.mainBranch || 'main')}`);
-      await ghApi('/git/refs', { method: 'POST', body: { ref: `refs/heads/${cfg.devBranch || 'dev'}`, sha: mainRef.object.sha } });
-      showMsg(true, `已从 ${cfg.mainBranch} 创建 ${cfg.devBranch} 分支`);
-    }).catch(e => showMsg(false, e.message));
-  };
-
-  function renderLogs() {
-    const lvl = document.getElementById('log-level').value, q = document.getElementById('log-search').value.toLowerCase();
-    const list = logs.filter(l => (lvl === 'ALL' || l.level === lvl) && (!q || l.message.toLowerCase().includes(q))).slice().reverse();
-    document.getElementById('log-list').innerHTML = list.map(l => `<div class="log-row ${esc(l.level)}">[${l.time}] [${l.level}] ${esc(l.message)}</div>`).join('') || '<div class="empty">暂无日志</div>';
-    document.getElementById('tab-log-count').textContent = String(logs.length);
-  }
-  document.getElementById('log-level').onchange = renderLogs;
-  document.getElementById('log-search').oninput = renderLogs;
-  document.getElementById('btn-log-refresh').onclick = renderLogs;
-  document.getElementById('btn-log-copy').onclick = () => copyText(logs.map(l => `[${l.time}] [${l.level}] ${l.message}`).join('\n'), '已复制日志');
-  document.getElementById('btn-log-clear').onclick = () => { logs = []; lsSet('logs', []); renderLogs(); };
-
-  document.querySelector('.tabs').onclick = e => {
-    const b = e.target.closest('.tab-btn'); if (!b) return;
-    const tab = b.dataset.tab;
-    document.querySelectorAll('.tab-btn').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
-    document.querySelectorAll('.panel').forEach(x => x.classList.toggle('active', x.id === 'panel-' + tab));
-    if (tab === 'records') loadCommits().catch(err => showMsg(false, err.message));
-    if (tab === 'logs') renderLogs();
-  };
-
-  // 初始化
-  renderLogs();
-  if (cfg.repo && cfg.token) {
-    refreshStaging(true).catch(e => showMsg(false, '自动连接 GitHub 失败: ' + e.message));
+  // 自动连接（如果本地已保存配置）
+  if (cfgTokenInput.value.trim() && cfgRepoInput.value.trim()) {
+    connectRepo().then(() => loadCommits()).catch(e => { connStatus.textContent = '自动连接失败: ' + e.message; });
   } else {
-    renderStaging(simulateUnits(stagingItems));
-    renderErrors();
+    loadStaging();
   }
 })();
 </script>
