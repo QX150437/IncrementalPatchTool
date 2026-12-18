@@ -455,7 +455,9 @@
     let data = {};
     try { data = text ? JSON.parse(text) : {}; } catch {}
     if (!res.ok) {
-      throw new Error((data && data.message) ? ('GitHub API (' + res.status + '): ' + data.message) : ('HTTP ' + res.status));
+      const err = new Error((data && data.message) ? ('GitHub API (' + res.status + '): ' + data.message) : ('HTTP ' + res.status));
+      err.status = res.status;
+      throw err;
     }
     return data;
   }
@@ -469,12 +471,48 @@
   }
 
   async function connectRepo() {
-    const { owner, repo, branch } = parseRepoConfig();
+    let { owner, repo, branch } = parseRepoConfig();
     lsSet('token', cfgTokenInput.value.trim());
     lsSet('repo', owner + '/' + repo);
     lsSet('branch', branch);
 
-    const ref = await ghApi(`/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
+    let ref;
+    try {
+      ref = await ghApi(`/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
+    } catch (e) {
+      if (e.status !== 404) throw e;
+      let repoInfo;
+      try {
+        repoInfo = await ghApi(`/repos/${owner}/${repo}`);
+      } catch (repoErr) {
+        if (repoErr.status === 404) throw new Error(`仓库 ${owner}/${repo} 不存在或 Token 无访问权限`);
+        throw repoErr;
+      }
+      const defBranch = repoInfo.default_branch || 'main';
+      if (branch === defBranch) {
+        throw new Error(`仓库 ${owner}/${repo} 尚无分支 [${branch}]（可能为空仓库，请先初始化 README）`);
+      }
+      let defRef;
+      try {
+        defRef = await ghApi(`/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(defBranch)}`);
+      } catch (defErr) {
+        if (defErr.status === 404) throw new Error(`仓库 ${owner}/${repo} 为空仓库（默认分支 ${defBranch} 尚无提交）`);
+        throw defErr;
+      }
+      const wantCreate = confirm(`目标分支 [${branch}] 不存在。\n是否基于默认分支 [${defBranch}] 自动创建 [${branch}]？\n\n（点「确定」自动创建并连接 ${branch}；点「取消」直接切换连接 ${defBranch}）`);
+      if (wantCreate) {
+        ref = await ghApi(`/repos/${owner}/${repo}/git/refs`, {
+          method: 'POST',
+          body: { ref: 'refs/heads/' + branch, sha: defRef.object.sha }
+        });
+        showMsg(true, `已基于 ${defBranch} 自动创建分支 [${branch}]`);
+      } else {
+        branch = defBranch;
+        cfgBranchInput.value = branch;
+        lsSet('branch', branch);
+        ref = defRef;
+      }
+    }
     const headSha = ref.object.sha;
     const commit = await ghApi(`/repos/${owner}/${repo}/git/commits/${headSha}`);
     const treeSha = commit.tree.sha;
