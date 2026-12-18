@@ -72,13 +72,7 @@
   .batch-group.has-err { border-color:rgba(239,68,68,0.55); }
   .batch-head { padding:8px 10px; background:var(--card2); border-bottom:1px solid var(--bd); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
   .batch-files { padding:7px; display:flex; flex-direction:column; gap:6px; }
-  .seg-tabs { display:inline-flex; padding:2px; border-radius:8px; background:#0a0c12; border:1px solid var(--bd); gap:2px; }
-  .seg-tab { padding:4px 9px; border:none; border-radius:6px; background:transparent; color:var(--muted); font-size:11.5px; font-weight:700; cursor:pointer; }
-  .seg-tab.active { background:var(--acc); color:#fff; }
   .ver-sync-box { padding:7px 10px; border-radius:9px; background:#0f1420; border:1px solid var(--bd); font-size:12px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
-  .unit-card { border:1px solid var(--bd); border-radius:9px; background:var(--card2); padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
-  .unit-card.has-err { border-color:rgba(239,68,68,0.6); }
-  .unit-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
   .err-batch-list { display:flex; flex-direction:column; gap:8px; max-height:380px; overflow:auto; }
   .err-batch-card { border:1px solid rgba(239,68,68,0.45); border-radius:9px; background:rgba(15,18,28,0.75); padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
   .err-batch-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
@@ -156,10 +150,6 @@
     <div class="card">
       <div class="title">
         <span>2. 待提交汇总（最新在最上）</span>
-        <div class="seg-tabs">
-          <button type="button" class="seg-tab active" id="btn-stg-mode-batch">按导入批次</button>
-          <button type="button" class="seg-tab" id="btn-stg-mode-file">按文件合并</button>
-        </div>
       </div>
       <div id="stg-summary" class="summary-bar">请先连接 GitHub 仓库...</div>
       <div id="ver-sync-box" class="ver-sync-box" style="display:none;"></div>
@@ -194,26 +184,6 @@
       <button type="button" class="sm" id="btn-detail-close">关闭</button>
     </div>
     <div id="detail-body" class="modal-body"></div>
-  </div>
-</div>
-
-<div id="file-modal" class="modal-bg">
-  <div class="modal">
-    <div class="modal-head">
-      <strong id="file-modal-title">文件内容</strong>
-      <div class="btns">
-        <button type="button" class="sm" id="btn-file-mode-diff" style="display:none;">Diff 视图</button>
-        <button type="button" class="sm" id="btn-file-mode-after" style="display:none;">改后全文</button>
-        <button type="button" class="sm" id="btn-file-mode-units" style="display:none;">代码块</button>
-        <button type="button" class="sm primary" id="btn-file-copy">复制内容</button>
-        <button type="button" class="sm" id="btn-file-close">关闭</button>
-      </div>
-    </div>
-    <div class="modal-body">
-      <div id="file-modal-conflict-box" class="import-err-box"><pre id="file-modal-conflict-text" class="import-err-text"></pre></div>
-      <pre id="file-modal-content" class="code-view"></pre>
-      <div id="file-modal-units" style="display:none;flex-direction:column;gap:8px;max-height:58vh;overflow:auto;"></div>
-    </div>
   </div>
 </div>
 
@@ -305,14 +275,6 @@
   const recordsList = document.getElementById('records-list');
   const detailModal = document.getElementById('detail-modal');
   const detailBody = document.getElementById('detail-body');
-  const fileModal = document.getElementById('file-modal');
-  const fileModalContent = document.getElementById('file-modal-content');
-  const fileModalConflictBox = document.getElementById('file-modal-conflict-box');
-  const fileModalConflictText = document.getElementById('file-modal-conflict-text');
-  const btnFileDiff = document.getElementById('btn-file-mode-diff');
-  const btnFileAfter = document.getElementById('btn-file-mode-after');
-  const btnFileUnits = document.getElementById('btn-file-mode-units');
-  const fileModalUnits = document.getElementById('file-modal-units');
   const cbPackGuide = document.getElementById('cb-pack-guide');
   const packModal = document.getElementById('pack-modal');
   const packFileList = document.getElementById('pack-file-list');
@@ -331,11 +293,9 @@
     fileCache: new Map(), // path -> string (UTF-8 raw content)
   };
   let stagingState = { fileSummaries: [], batchGroups: [], totalCount: 0, fileCount: 0 };
-  let stagingViewMode = 'batch';
   let packOnlyExcl = false;
   let allCommits = [];
   let pendingErrors = [];
-  let filePreviewState = { file: '', diffText: '', afterText: '', units: [], mode: 'diff' };
   let packFilesState = [];
 
   // 初始化草稿与配置
@@ -905,56 +865,6 @@
     return '';
   }
 
-  function buildUnifiedDiffPreview(oldText, newText) {
-    const a = oldText ? normalizeLF(oldText).split('\n') : [];
-    const b = newText ? normalizeLF(newText).split('\n') : [];
-    let prefix = 0;
-    const minL = Math.min(a.length, b.length);
-    while (prefix < minL && a[prefix] === b[prefix]) prefix++;
-    let suffix = 0;
-    while (suffix < a.length - prefix && suffix < b.length - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++;
-    const aMid = a.slice(prefix, a.length - suffix);
-    const bMid = b.slice(prefix, b.length - suffix);
-    if (!aMid.length && !bMid.length) return '（文件内容无变化）';
-    if (aMid.length * bMid.length > 600000) {
-      return [
-        '@@ 变更范围过长，已简略显示 @@',
-        ...aMid.slice(0, 60).map(l => '- ' + l),
-        aMid.length > 60 ? '... (省略 ' + (aMid.length - 60) + ' 行旧内容)' : '',
-        ...bMid.slice(0, 60).map(l => '+ ' + l),
-        bMid.length > 60 ? '... (省略 ' + (bMid.length - 60) + ' 行新内容)' : '',
-      ].filter(Boolean).join('\n');
-    }
-    const m = aMid.length, n = bMid.length;
-    const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
-    for (let i = m - 1; i >= 0; i--) {
-      for (let j = n - 1; j >= 0; j--) {
-        dp[i][j] = aMid[i] === bMid[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-      }
-    }
-    const ops = [];
-    for (let k = Math.max(0, prefix - 3); k < prefix; k++) ops.push({ t: ' ', l: a[k] });
-    let i = 0, j = 0;
-    while (i < m && j < n) {
-      if (aMid[i] === bMid[j]) { ops.push({ t: ' ', l: aMid[i] }); i++; j++; }
-      else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push({ t: '-', l: aMid[i] }); i++; }
-      else { ops.push({ t: '+', l: bMid[j] }); j++; }
-    }
-    while (i < m) ops.push({ t: '-', l: aMid[i++] });
-    while (j < n) ops.push({ t: '+', l: bMid[j++] });
-    const tailStart = a.length - suffix;
-    for (let k = tailStart; k < Math.min(a.length, tailStart + 3); k++) ops.push({ t: ' ', l: a[k] });
-
-    const out = [];
-    let inGap = false;
-    for (let idx = 0; idx < ops.length; idx++) {
-      const near = ops.slice(Math.max(0, idx - 3), Math.min(ops.length, idx + 4)).some(x => x.t !== ' ');
-      if (near) { if (inGap) { out.push('...'); inGap = false; } out.push(ops[idx].t + ' ' + ops[idx].l); }
-      else inGap = true;
-    }
-    return out.join('\n');
-  }
-
   function countLineChanges(oldText, newText) {
     const a = oldText ? normalizeLF(oldText).split('\n') : [];
     const b = newText ? normalizeLF(newText).split('\n') : [];
@@ -1221,8 +1131,6 @@
     stagingState = sim;
     document.getElementById('tab-stg-count').textContent = String(sim.fileCount || 0);
     btnCommit.disabled = !sim.canCommit || !ghState.connected;
-    document.getElementById('btn-stg-mode-batch').classList.toggle('active', stagingViewMode === 'batch');
-    document.getElementById('btn-stg-mode-file').classList.toggle('active', stagingViewMode === 'file');
     renderVerSyncBox(sim.projectVersion);
 
     if (sim.totalCount === 0) {
@@ -1238,24 +1146,14 @@
 
     const makeActionBadge = act => act === 'create' ? '<span class="badge info">新建</span>' : (act === 'delete' ? '<span class="badge err">删除</span>' : '<span class="badge ok">修改</span>');
 
-    if (stagingViewMode === 'batch' && sim.batchGroups.length > 0) {
-      stgFilesView.innerHTML = sim.batchGroups.map(grp => {
-        const rowsHtml = grp.files.map(f => {
-          const statText = f.sharedBatches > 1 ? ('本批 ' + f.blockCount + ' 块 · 累计 ' + f.totalBlockCount + ' 块 (+' + f.added + '/-' + f.removed + ')') : (f.blockCount + ' 块 · +' + f.added + ' / -' + f.removed + ' 行');
-          const sharedBadge = f.sharedBatches > 1 ? '<span class="badge warn">跨 ' + f.sharedBatches + ' 批</span>' : '';
-          const errBadge = f.hasError ? '<span class="badge err">冲突: ' + esc(f.errorText) + '</span>' : '';
-          return '<div class="stack-item' + (f.hasError ? ' has-err' : '') + '"><div class="stack-main"><div class="stack-file">' + esc(f.file) + '</div><div class="stack-sub">' + makeActionBadge(f.action) + '<span class="badge muted">' + statText + '</span>' + sharedBadge + errBadge + '</div></div><div class="btns"><button type="button" class="sm" data-fact="preview" data-file="' + esc(f.file) + '">预览</button><button type="button" class="sm danger" data-fact="del" data-file="' + esc(f.file) + '" data-batch-id="' + esc(grp.batchId) + '">移除</button></div></div>';
-        }).join('');
-        return '<div class="batch-group' + (grp.hasError ? ' has-err' : '') + '"><div class="batch-head"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="badge info">' + esc(grp.batchLabel) + '</span>' + (grp.importedAtText ? '<span class="meta">' + esc(grp.importedAtText) + '</span>' : '') + '<span class="badge muted">' + grp.fileCount + ' 文件 · ' + grp.unitCount + ' 块</span></div><button type="button" class="sm danger" data-bact="del-batch" data-batch-id="' + esc(grp.batchId) + '">移除本批</button></div><div class="batch-files">' + rowsHtml + '</div></div>';
+    stgFilesView.innerHTML = sim.batchGroups.map(grp => {
+      const rowsHtml = grp.files.map(f => {
+        const statText = f.sharedBatches > 1 ? ('本批 ' + f.blockCount + ' 块 · 累计 ' + f.totalBlockCount + ' 块 (+' + f.added + '/-' + f.removed + ')') : (f.blockCount + ' 块 · +' + f.added + ' / -' + f.removed + ' 行');
+        const sharedBadge = f.sharedBatches > 1 ? '<span class="badge warn">跨 ' + f.sharedBatches + ' 批</span>' : '';
+        const errBadge = f.hasError ? '<span class="badge err">冲突: ' + esc(f.errorText) + '</span>' : '';
+        return '<div class="stack-item' + (f.hasError ? ' has-err' : '') + '"><div class="stack-main"><div class="stack-file">' + esc(f.file) + '</div><div class="stack-sub">' + makeActionBadge(f.action) + '<span class="badge muted">' + statText + '</span>' + sharedBadge + errBadge + '</div></div><div class="btns"><button type="button" class="sm danger" data-fact="del" data-file="' + esc(f.file) + '" data-batch-id="' + esc(grp.batchId) + '">移除</button></div></div>';
       }).join('');
-      return;
-    }
-
-    stgFilesView.innerHTML = sim.fileSummaries.map(f => {
-      const statBadge = '<span class="badge muted">' + f.blockCount + ' 块 · +' + f.added + ' / -' + f.removed + ' 行</span>';
-      const batchBadges = (f.batchLabels || []).map(lb => '<span class="badge info">' + esc(lb) + '</span>').join('');
-      const errBadge = f.hasError ? '<span class="badge err">冲突: ' + esc(f.errorText) + '</span>' : '';
-      return '<div class="stack-item' + (f.hasError ? ' has-err' : '') + '"><div class="stack-main"><div class="stack-file">' + esc(f.file) + '</div><div class="stack-sub">' + makeActionBadge(f.action) + statBadge + batchBadges + errBadge + '</div></div><div class="btns"><button type="button" class="sm" data-fact="preview" data-file="' + esc(f.file) + '">预览</button><button type="button" class="sm danger" data-fact="del" data-file="' + esc(f.file) + '">删除</button></div></div>';
+      return '<div class="batch-group' + (grp.hasError ? ' has-err' : '') + '"><div class="batch-head"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="badge info">' + esc(grp.batchLabel) + '</span>' + (grp.importedAtText ? '<span class="meta">' + esc(grp.importedAtText) + '</span>' : '') + '<span class="badge muted">' + grp.fileCount + ' 文件 · ' + grp.unitCount + ' 块</span></div><button type="button" class="sm danger" data-bact="del-batch" data-batch-id="' + esc(grp.batchId) + '">移除本批</button></div><div class="batch-files">' + rowsHtml + '</div></div>';
     }).join('');
   }
 
@@ -1627,8 +1525,6 @@
     withBtnLoading(this, '校验导入中...', () => importPatchText(ta.value)).catch(e => showMsg(false, '导入失败: ' + e.message));
   };
 
-  document.getElementById('btn-stg-mode-batch').onclick = () => { stagingViewMode = 'batch'; renderStaging(stagingState); };
-  document.getElementById('btn-stg-mode-file').onclick = () => { stagingViewMode = 'file'; renderStaging(stagingState); };
   document.getElementById('btn-stg-recheck').onclick = function() {
     withBtnLoading(this, '校验中...', async () => {
       if (ghState.connected) await connectRepo();
@@ -1708,6 +1604,9 @@
 
       const newCommit = await commitTreeChanges(commitMsg, treeEntries);
       saveStagingItems([]);
+      const metaAfter = loadMeta();
+      metaAfter.nextBatchSeq = 1;
+      saveMeta(metaAfter);
       verTagInput.value = ''; verNoteInput.value = '';
       lsSet('draft_verTag', ''); lsSet('draft_verNote', '');
       await connectRepo();
@@ -1731,75 +1630,13 @@
     const btn = e.target.closest('button[data-fact]');
     if (!btn) return;
     const fact = btn.getAttribute('data-fact'), file = btn.getAttribute('data-file'), batchId = btn.getAttribute('data-batch-id') || '';
-    if (fact === 'preview') {
-      openStagingFilePreview(file, 'diff');
-    } else if (fact === 'del') {
+    if (fact === 'del') {
       if (!confirm('确认从队列移除 [' + file + '] 吗？')) return;
       const items = loadStagingItems();
       const kept = batchId ? items.filter(x => !(x.file === file && (x.batchId || x.batchLabel || 'legacy') === batchId)) : items.filter(x => x.file !== file);
       saveStagingItems(kept); loadStaging();
       showMsg(true, '已移除文件 ' + file);
     }
-  });
-
-  function applyFileModalMode(mode) {
-    filePreviewState.mode = mode;
-    btnFileDiff.className = 'sm' + (mode === 'diff' ? ' primary' : '');
-    btnFileAfter.className = 'sm' + (mode === 'after' ? ' primary' : '');
-    btnFileUnits.className = 'sm' + (mode === 'units' ? ' primary' : '');
-    if (mode === 'units') {
-      fileModalContent.style.display = 'none'; fileModalUnits.style.display = 'flex';
-      document.getElementById('btn-file-copy').style.display = 'none';
-      fileModalUnits.innerHTML = (filePreviewState.units || []).map((u, i) => {
-        const stBadge = u.ok ? '<span class="badge ok">' + esc(u.statusText || '通过') + '</span>' : '<span class="badge err">' + esc(u.statusText || '冲突') + '</span>';
-        const bBadge = u.batchLabel ? '<span class="badge info">' + esc(u.batchLabel) + '</span>' : '';
-        return '<div class="unit-card' + (u.ok ? '' : ' has-err') + '"><div class="unit-head"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"><span class="badge muted">块 #' + (i + 1) + '</span>' + bBadge + stBadge + '</div><button type="button" class="sm danger" data-del-unit="' + esc(u.id) + '">剔除此块</button></div><pre class="code-view" style="max-height:160px;">' + esc(u.codeText || '') + '</pre></div>';
-      }).join('') || '<div class="empty">暂无代码块</div>';
-    } else {
-      fileModalUnits.style.display = 'none'; fileModalContent.style.display = 'block';
-      document.getElementById('btn-file-copy').style.display = 'inline-block';
-      fileModalContent.textContent = mode === 'after' ? filePreviewState.afterText : filePreviewState.diffText;
-    }
-  }
-
-  function openStagingFilePreview(file, preferMode) {
-    const items = loadStagingItems();
-    const sim = simulateUnits(items);
-    const found = sim.fileSummaries.find(f => f.file === file);
-    if (!found) { showMsg(false, '队列中未找到该文件'); return; }
-    const beforeText = found.existedBefore ? normalizeLF(found.rawBefore) : '';
-    const afterText = found.existedAfter ? normalizeLF(found.rawAfter) : '(文件将被删除)';
-    const diffText = found.action === 'create' ? '=== 新建文件 ===\n' + afterText : (found.action === 'delete' ? '=== 删除文件 ===\n' + beforeText : buildUnifiedDiffPreview(beforeText, afterText));
-    const conflictText = sim.unitResults.filter(u => u.file === file && !u.ok).map(u => '#' + u.index + ': ' + u.statusText + (u.snippet ? '\n定位片段: ' + u.snippet : '')).join('\n\n');
-    const resById = new Map(sim.unitResults.map(r => [r.id, r]));
-    const units = items.filter(u => u.file === file).map(u => {
-      const r = resById.get(u.id);
-      return { id: u.id, ok: r ? Boolean(r.ok) : true, statusText: r ? r.statusText : '', batchLabel: u.batchLabel || '', codeText: formatUnitAsPatchCode(u) };
-    });
-    filePreviewState = { file, diffText, afterText, units, mode: preferMode || 'diff' };
-    document.getElementById('file-modal-title').textContent = file + ' (待提交预览)';
-    if (conflictText) { fileModalConflictText.textContent = conflictText; fileModalConflictBox.classList.add('show'); }
-    else fileModalConflictBox.classList.remove('show');
-    btnFileDiff.style.display = 'inline-block'; btnFileAfter.style.display = 'inline-block'; btnFileUnits.style.display = 'inline-block';
-    btnFileUnits.textContent = '代码块 (' + units.length + ')';
-    applyFileModalMode(preferMode || 'diff');
-    fileModal.classList.add('show');
-  }
-
-  btnFileDiff.onclick = () => applyFileModalMode('diff');
-  btnFileAfter.onclick = () => applyFileModalMode('after');
-  btnFileUnits.onclick = () => applyFileModalMode('units');
-  fileModalUnits.addEventListener('click', e => {
-    const btn = e.target.closest('button[data-del-unit]');
-    if (!btn) return;
-    if (!confirm('确认剔除这单个代码块吗？')) return;
-    const uid = btn.getAttribute('data-del-unit');
-    const kept = loadStagingItems().filter(x => x.id !== uid);
-    saveStagingItems(kept);
-    loadStaging().then(() => {
-      if (!kept.some(x => x.file === filePreviewState.file)) { fileModal.classList.remove('show'); showMsg(true, '已剔除该文件最后一个代码块'); }
-      else { openStagingFilePreview(filePreviewState.file, 'units'); showMsg(true, '已剔除并重新校验'); }
-    });
   });
 
   // 提交记录操作 & 撤回
@@ -1812,11 +1649,9 @@
         const commit = await ghApi(`/repos/${ghState.owner}/${ghState.repo}/commits/${sha}`);
         document.getElementById('detail-title').textContent = '提交详情 · ' + sha.slice(0, 7);
         const filesHtml = (commit.files || []).map(f =>
-          '<div class="stack-item"><div class="stack-main"><div class="stack-file">' + esc(f.filename) + '</div><div class="stack-sub"><span class="badge info">' + esc(f.status) + '</span><span class="badge muted">+' + f.additions + ' / -' + f.deletions + '</span></div></div>' +
-          '<div class="btns"><button type="button" class="sm" data-view-patch="' + esc(f.filename) + '">Diff</button></div></div>'
+          '<div class="stack-item"><div class="stack-main"><div class="stack-file">' + esc(f.filename) + '</div><div class="stack-sub"><span class="badge info">' + esc(f.status) + '</span><span class="badge muted">+' + f.additions + ' / -' + f.deletions + '</span></div></div></div>'
         ).join('');
         detailBody.innerHTML = '<div class="meta">' + esc(commit.commit?.message || '') + '</div>' + filesHtml;
-        detailBody._files = commit.files || [];
         detailModal.classList.add('show');
       }).catch(err => showMsg(false, err.message));
     } else if (act === 'rollback') {
@@ -1826,20 +1661,6 @@
         showMsg(true, '已回退至 ' + sha.slice(0, 7) + '，生成新提交 ' + nc.sha.slice(0, 7));
       }).catch(err => showMsg(false, err.message));
     }
-  });
-
-  detailBody.addEventListener('click', e => {
-    const btn = e.target.closest('button[data-view-patch]');
-    if (!btn) return;
-    const fname = btn.getAttribute('data-view-patch');
-    const found = (detailBody._files || []).find(f => f.filename === fname);
-    btnFileDiff.style.display = 'none'; btnFileAfter.style.display = 'none'; btnFileUnits.style.display = 'none';
-    fileModalUnits.style.display = 'none'; fileModalContent.style.display = 'block';
-    document.getElementById('btn-file-copy').style.display = 'inline-block';
-    fileModalConflictBox.classList.remove('show');
-    document.getElementById('file-modal-title').textContent = fname + ' (历史 Diff)';
-    fileModalContent.textContent = (found && found.patch) ? found.patch : '（无文本 Diff 或文件过大）';
-    fileModal.classList.add('show');
   });
 
   btnUndo.onclick = function() {
@@ -1855,10 +1676,7 @@
   document.getElementById('rec-search').addEventListener('input', renderCommits);
   document.getElementById('btn-rec-refresh').onclick = function() { withBtnLoading(this, '刷新中...', loadCommits).catch(e => showMsg(false, e.message)); };
   document.getElementById('btn-detail-close').onclick = () => detailModal.classList.remove('show');
-  document.getElementById('btn-file-close').onclick = () => fileModal.classList.remove('show');
-  document.getElementById('btn-file-copy').onclick = () => copyText(fileModalContent.textContent || '', '已复制内容');
   detailModal.addEventListener('click', e => { if (e.target === detailModal) detailModal.classList.remove('show'); });
-  fileModal.addEventListener('click', e => { if (e.target === fileModal) fileModal.classList.remove('show'); });
 
   // ---------- 打包代码发 AI ----------
   function formatKb(bytes) { return bytes < 1024 ? bytes + 'B' : (bytes / 1024).toFixed(1) + 'KB'; }
