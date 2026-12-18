@@ -82,6 +82,8 @@
   .err-batch-list { display:flex; flex-direction:column; gap:8px; max-height:380px; overflow:auto; }
   .err-batch-card { border:1px solid rgba(239,68,68,0.45); border-radius:9px; background:rgba(15,18,28,0.75); padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
   .err-batch-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .profile-bar { display:flex; gap:7px; align-items:center; flex-wrap:wrap; }
+  .profile-bar select { flex:1; min-width:160px; }
   .cfg-grid { display:grid; grid-template-columns:1fr 1fr 110px; gap:7px; }
   @media (max-width:600px) { .cfg-grid { grid-template-columns:1fr; } }
   button.is-loading { opacity:0.75; pointer-events:none; }
@@ -99,6 +101,13 @@
         <button type="button" id="btn-merge-main" class="warn">合并 dev → main</button>
         <button type="button" id="btn-undo" class="danger">撤回最近提交</button>
       </div>
+    </div>
+    <div class="profile-bar">
+      <select id="cfg-profile">
+        <option value="">-- 选择已保存的项目配置 --</option>
+      </select>
+      <button type="button" id="btn-save-profile" class="sm">保存配置</button>
+      <button type="button" id="btn-del-profile" class="sm danger">删除配置</button>
     </div>
     <div class="cfg-grid">
       <input type="password" id="cfg-token" placeholder="GitHub PAT (ghp_...)" autocomplete="off" />
@@ -273,6 +282,9 @@
   }
 
   // ---------- DOM 元素 ----------
+  const cfgProfileSelect = document.getElementById('cfg-profile');
+  const btnSaveProfile = document.getElementById('btn-save-profile');
+  const btnDelProfile = document.getElementById('btn-del-profile');
   const cfgTokenInput = document.getElementById('cfg-token');
   const cfgRepoInput = document.getElementById('cfg-repo');
   const cfgBranchInput = document.getElementById('cfg-branch');
@@ -475,6 +487,7 @@
 
     ghState = { connected: true, owner, repo, branch, headSha, treeSha, treeMap, fileCache: new Map() };
     connStatus.textContent = `已连接：${owner}/${repo} [${branch}] · HEAD ${headSha.slice(0, 7)} (${treeMap.size} 个文件)`;
+    syncActiveProfileSelection(owner + '/' + repo, branch);
     await ensureFilesLoaded(['manifest.json', 'package.json', 'src/utils.js', 'CHANGELOG.md']);
     await loadStaging();
   }
@@ -1443,6 +1456,98 @@
     if (name === 'records') loadCommits().catch(err => showMsg(false, err.message));
   });
 
+  // ---------- 多项目配置管理 ----------
+  function loadProfiles() {
+    const list = lsJsonGet('profiles', []);
+    return Array.isArray(list) ? list : [];
+  }
+  function saveProfiles(list) {
+    lsJsonSet('profiles', list);
+  }
+  function renderProfiles(selectedId = '') {
+    const list = loadProfiles();
+    const curId = selectedId || lsGet('active_profile_id', '');
+    cfgProfileSelect.innerHTML = '<option value="">-- 选择已保存的项目配置 (' + list.length + ') --</option>' +
+      list.map(p => '<option value="' + esc(p.id) + '">' + esc(p.name) + ' (' + esc(p.repo) + ' [' + esc(p.branch) + '])</option>').join('');
+    if (curId && list.some(p => p.id === curId)) cfgProfileSelect.value = curId;
+    else cfgProfileSelect.value = '';
+    btnDelProfile.disabled = !cfgProfileSelect.value;
+  }
+  function syncActiveProfileSelection(repoFull, branch) {
+    const list = loadProfiles();
+    const found = list.find(p => p.repo.toLowerCase() === repoFull.toLowerCase() && p.branch === branch);
+    if (found) {
+      lsSet('active_profile_id', found.id);
+      renderProfiles(found.id);
+    } else {
+      lsSet('active_profile_id', '');
+      renderProfiles('');
+    }
+  }
+
+  cfgProfileSelect.addEventListener('change', () => {
+    const pid = cfgProfileSelect.value;
+    btnDelProfile.disabled = !pid;
+    if (!pid) return;
+    const found = loadProfiles().find(p => p.id === pid);
+    if (!found) return;
+    cfgTokenInput.value = found.token || '';
+    cfgRepoInput.value = found.repo || '';
+    cfgBranchInput.value = found.branch || 'dev';
+    lsSet('token', cfgTokenInput.value.trim());
+    lsSet('repo', cfgRepoInput.value.trim());
+    lsSet('branch', cfgBranchInput.value.trim());
+    lsSet('active_profile_id', found.id);
+    connectRepo()
+      .then(() => loadCommits())
+      .then(() => showMsg(true, '已切换至项目：' + found.name))
+      .catch(e => {
+        connStatus.textContent = '切换连接失败: ' + e.message;
+        loadStaging();
+        showMsg(false, '切换连接失败: ' + e.message);
+      });
+  });
+
+  btnSaveProfile.onclick = () => {
+    let parsed;
+    try { parsed = parseRepoConfig(); } catch (e) { showMsg(false, e.message); return; }
+    const token = cfgTokenInput.value.trim();
+    if (!token) { showMsg(false, '请先填写 GitHub PAT Token'); return; }
+    const repoFull = parsed.owner + '/' + parsed.repo;
+    const branch = parsed.branch;
+    const list = loadProfiles();
+    const existingIdx = list.findIndex(p => p.repo.toLowerCase() === repoFull.toLowerCase() && p.branch === branch);
+    const defaultName = existingIdx >= 0 ? list[existingIdx].name : (parsed.repo + ' [' + branch + ']');
+    const inputName = prompt('请输入项目配置名称（留空使用默认名称）：', defaultName);
+    if (inputName === null) return;
+    const name = inputName.trim() || defaultName;
+    let targetId;
+    if (existingIdx >= 0) {
+      list[existingIdx] = { ...list[existingIdx], name, token, repo: repoFull, branch };
+      targetId = list[existingIdx].id;
+    } else {
+      targetId = generateId('prof');
+      list.push({ id: targetId, name, token, repo: repoFull, branch });
+    }
+    saveProfiles(list);
+    lsSet('active_profile_id', targetId);
+    renderProfiles(targetId);
+    showMsg(true, '已保存项目配置：' + name);
+  };
+
+  btnDelProfile.onclick = () => {
+    const pid = cfgProfileSelect.value;
+    if (!pid) return;
+    const list = loadProfiles();
+    const target = list.find(p => p.id === pid);
+    if (!target || !confirm('确认删除配置「' + target.name + '」吗？')) return;
+    const kept = list.filter(p => p.id !== pid);
+    saveProfiles(kept);
+    lsSet('active_profile_id', '');
+    renderProfiles('');
+    showMsg(true, '已删除配置：' + target.name);
+  };
+
   document.getElementById('btn-connect').onclick = function() {
     withBtnLoading(this, '连接中...', async () => {
       await connectRepo();
@@ -1840,6 +1945,7 @@
     });
   };
 
+  renderProfiles();
   // 自动连接（如果本地已保存配置）
   if (cfgTokenInput.value.trim() && cfgRepoInput.value.trim()) {
     connectRepo().then(() => loadCommits()).catch(e => { connStatus.textContent = '自动连接失败: ' + e.message; });
