@@ -229,9 +229,12 @@
         <input type="checkbox" id="cb-pack-changelog-head" style="width:15px;height:15px;accent-color:var(--acc);" />
         <span>打包 CHANGELOG.md 时仅保留前 15 行（节省 token）</span>
       </label>
+      <div class="row" style="gap:6px;">
+        <input type="text" id="pack-filename" class="grow" style="font-size:12px;padding:7px 9px;" placeholder="下载文件名（留空自动按仓库/文件/时间生成）" />
+      </div>
       <div class="btns">
         <button type="button" class="primary" id="btn-pack-copy">一键复制打包内容</button>
-        <button type="button" class="ok" id="btn-pack-download">下载 codebase_pack.txt</button>
+        <button type="button" class="ok" id="btn-pack-download">下载打包 .txt</button>
       </div>
     </div>
   </div>
@@ -312,6 +315,7 @@
   const packFileList = document.getElementById('pack-file-list');
   const packStats = document.getElementById('pack-stats');
   const packSearchInput = document.getElementById('pack-search');
+  const packFilenameInput = document.getElementById('pack-filename');
   const confirmModal = document.getElementById('confirm-modal');
   const confirmTitle = document.getElementById('confirm-title');
   const confirmMessage = document.getElementById('confirm-message');
@@ -1830,6 +1834,27 @@
   // ---------- 打包代码发 AI ----------
   function formatKb(bytes) { return bytes < 1024 ? bytes + 'B' : (bytes / 1024).toFixed(1) + 'KB'; }
   function formatTok(bytes) { const t = Math.round((bytes || 0) / 3.2); return t >= 1000 ? ('~' + (t / 1000).toFixed(1) + 'k tok') : ('~' + t + ' tok'); }
+  function sanitizePackFileName(name) {
+    return String(name || '').replace(/[\\/:*?"<>|\r\n]+/g, '_').replace(/\s+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+  }
+  function buildPackDownloadName(chosenFiles) {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const ts = pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+    const repoPart = sanitizePackFileName(ghState.repo || 'pack');
+    const files = Array.isArray(chosenFiles) ? chosenFiles : [];
+    const baseOf = p => String(p || '').split('/').pop().replace(/\.[^.]+$/, '');
+    let tag = 'empty';
+    if (files.length === 1) {
+      tag = files[0] === 'AI_GUIDE.md' ? 'index' : sanitizePackFileName(baseOf(files[0]));
+    } else if (files.length > 1 && files.length <= 3) {
+      tag = files.map(p => sanitizePackFileName(baseOf(p))).join('+');
+    } else if (files.length > 3) {
+      tag = files.slice(0, 2).map(p => sanitizePackFileName(baseOf(p))).join('+') + '等' + files.length + '个';
+    }
+    if (tag.length > 48) tag = tag.slice(0, 48).replace(/[+_]+$/, '');
+    return repoPart + '_' + tag + '_' + ts + '.txt';
+  }
   function getPackVisibleIndices() {
     const q = (packSearchInput.value || '').trim().toLowerCase();
     const out = [];
@@ -1853,11 +1878,16 @@
       return '<div class="pack-row"><label class="pack-row-label"><input type="checkbox" data-pidx="' + idx + '" ' + (it.checked ? 'checked' : '') + ' /><span class="pack-row-name">' + esc(it.file) + '</span></label><div class="pack-row-meta"><span class="badge muted">' + formatKb(it.size) + ' · ' + formatTok(it.size) + '</span>' + exclBtn + '</div></div>';
     }).join('') || '<div class="empty">未匹配到项目文件</div>';
     packStats.textContent = '已选 ' + cnt + ' 个文件 (' + formatKb(bytes) + ' · ' + formatTok(bytes) + ')';
+    if (packFilenameInput) {
+      const chosen = packFilesState.filter(f => f.checked).map(f => f.file);
+      packFilenameInput.placeholder = chosen.length ? ('默认: ' + buildPackDownloadName(chosen)) : '下载文件名（留空自动生成）';
+    }
   }
 
   document.getElementById('btn-open-pack').onclick = () => {
     if (!ghState.connected) { showMsg(false, '请先连接 GitHub 仓库'); return; }
     packModal.classList.add('show'); syncBodyScrollLock(); packSearchInput.value = ''; packOnlyExcl = false;
+    if (packFilenameInput) packFilenameInput.value = '';
     const meta = loadMeta();
     let exclArr = Array.isArray(meta.packExcluded) ? meta.packExcluded : null;
     const list = [];
@@ -2004,7 +2034,7 @@
       });
       let content = chunks.join('\n');
       if (cbPackGuide.checked) content = PACK_AI_GUIDE_HEADER + '\n' + content;
-      cb({ fileCount: chosen.length, content, totalBytes: new Blob([content]).size });
+      cb({ fileCount: chosen.length, files: chosen, content, totalBytes: new Blob([content]).size });
     }).catch(e => showMsg(false, '打包失败: ' + e.message));
   }
 
@@ -2013,11 +2043,15 @@
   };
   document.getElementById('btn-pack-download').onclick = function() {
     requestPackBundle(this, res => {
+      const customRaw = packFilenameInput ? packFilenameInput.value.trim() : '';
+      let fileName = customRaw ? sanitizePackFileName(customRaw) : buildPackDownloadName(res.files);
+      if (!fileName) fileName = buildPackDownloadName(res.files);
+      if (!/\.txt$/i.test(fileName)) fileName += '.txt';
       const blob = new Blob([res.content], { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
-      const a = document.createElement('a'); a.href = url; a.download = 'codebase_pack.txt';
+      const a = document.createElement('a'); a.href = url; a.download = fileName;
       document.body.appendChild(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 100);
-      showMsg(true, '已下载 codebase_pack.txt (' + res.fileCount + ' 个文件)');
+      showMsg(true, '已下载 ' + fileName + ' (' + res.fileCount + ' 个文件)');
     });
   };
 
