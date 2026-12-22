@@ -583,7 +583,7 @@
 
   // ---------- 本地队列与元数据 ----------
   function loadMeta() {
-    return lsJsonGet(repoKeyPrefix() + 'meta', { nextVersionSeq: 1, nextBatchSeq: 1, autoBumpProjectVersion: false });
+    return lsJsonGet(repoKeyPrefix() + 'meta', { nextVersionSeq: 1, nextBatchSeq: 1, autoBumpProjectVersion: true, revBaseVersion: '', nextRevSeq: 1 });
   }
   function saveMeta(m) { lsJsonSet(repoKeyPrefix() + 'meta', m); }
   function loadStagingItems() { return lsJsonGet(repoKeyPrefix() + 'staging', []); }
@@ -618,10 +618,19 @@
     return { batchId: generateId('b'), batchLabel: '导入 #' + seq, importedAt: now.toISOString(), importedAtText: formatLocalTime(now) };
   }
 
-  function consumeNextVersionTag(customTag, fallbackTag = '') {
+  function consumeNextVersionTag(customTag, fallbackTag = '', revInfo = null) {
     const meta = loadMeta();
     const seq = meta.nextVersionSeq || 1;
     meta.nextVersionSeq = seq + 1;
+    if (revInfo && revInfo.diskVersion) {
+      if (revInfo.didBump) {
+        meta.revBaseVersion = '';
+        meta.nextRevSeq = 1;
+      } else {
+        meta.revBaseVersion = revInfo.diskVersion;
+        meta.nextRevSeq = (Number(revInfo.revSeq) || 1) + 1;
+      }
+    }
     saveMeta(meta);
     return String(customTag || '').trim() || String(fallbackTag || '').trim() || ('v' + seq);
   }
@@ -686,18 +695,19 @@
     const stagedBumped = Boolean(stagedVersion && stagedVersion !== diskVersion);
     const nextPatch = diskVersion ? bumpPatchSemver(diskVersion) : '';
     const meta = loadMeta();
-    const autoBumpPref = Boolean(meta.autoBumpProjectVersion);
+    const autoBumpPref = meta.autoBumpProjectVersion !== false;
     const seq = meta.nextVersionSeq || 1;
+    const revSeq = (diskVersion && meta.revBaseVersion === diskVersion) ? (Number(meta.nextRevSeq) || 1) : 1;
     let suggestedTag = 'v' + seq;
     if (stagedBumped) suggestedTag = 'v' + stagedVersion;
     else if (autoBumpPref && nextPatch) suggestedTag = 'v' + nextPatch;
-    else if (diskVersion) suggestedTag = 'v' + diskVersion + '-r' + seq;
+    else if (diskVersion) suggestedTag = 'v' + diskVersion + '-r' + revSeq;
 
     let suggestedNote = '';
     const clSum = fileSummaries.find(f => f.file === 'CHANGELOG.md' && f.existedAfter);
     if (clSum) suggestedNote = extractChangelogNote(clSum.existedBefore ? clSum.rawBefore : '', clSum.rawAfter);
 
-    return { diskVersion, stagedVersion, stagedBumped, nextPatch, autoBumpPref, suggestedTag, suggestedNote };
+    return { diskVersion, stagedVersion, stagedBumped, nextPatch, autoBumpPref, revSeq, suggestedTag, suggestedNote };
   }
 
   function applyAutoBumpTargets(targets, nextVer) {
@@ -1250,7 +1260,9 @@
       verSyncBox.innerHTML = '<span>已检测到补丁包含项目版本升级：<span class="badge ok">v' + esc(pv.diskVersion) + ' -> v' + esc(pv.stagedVersion) + '</span></span><span class="meta">提交时将自动使用 v' + esc(pv.stagedVersion) + '</span>';
       if (!verTagInput.value) verTagInput.placeholder = '版本号 (默认 v' + pv.stagedVersion + ')';
     } else if (pv.nextPatch) {
-      verSyncBox.innerHTML = '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="cb-auto-bump" ' + (pv.autoBumpPref ? 'checked' : '') + ' style="width:15px;height:15px;accent-color:var(--acc);" /><span>提交时自动递增最小版本 (<strong>v' + esc(pv.diskVersion) + ' -> v' + esc(pv.nextPatch) + '</strong>，同步 manifest.json 与 src/utils.js)</span></label>';
+      const nextRevTag = 'v' + pv.diskVersion + '-r' + (pv.revSeq || 1);
+      verSyncBox.innerHTML = '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="cb-auto-bump" ' + (pv.autoBumpPref ? 'checked' : '') + ' style="width:15px;height:15px;accent-color:var(--acc);" /><span>提交时自动递增最小版本 (<strong>v' + esc(pv.diskVersion) + ' -> v' + esc(pv.nextPatch) + '</strong>，同步 manifest.json 与 src/utils.js)</span></label>' +
+        '<span class="meta">本次：<strong>' + esc(pv.autoBumpPref ? ('v' + pv.nextPatch) : nextRevTag) + '</strong>' + (pv.autoBumpPref ? ('（不勾选则用 ' + esc(nextRevTag) + '）') : '（勾选后升级至 v' + esc(pv.nextPatch) + ' 并重置 r1）') + '</span>';
       if (!verTagInput.value) verTagInput.placeholder = '版本号 (默认 ' + pv.suggestedTag + ')';
     } else verSyncBox.style.display = 'none';
   }
@@ -1735,12 +1747,19 @@
       const targets = sim.fileSummaries.map(f => ({ file: f.file, existedAfter: f.existedAfter, rawAfter: f.rawAfter }));
       const pv = sim.projectVersion;
       let fallbackTag = pv.suggestedTag;
+      const didBump = Boolean(pv.stagedBumped || (autoBump && pv.nextPatch));
       if (autoBump && !pv.stagedBumped && pv.nextPatch) {
         applyAutoBumpTargets(targets, pv.nextPatch);
         fallbackTag = 'v' + pv.nextPatch;
+      } else if (!didBump && pv.diskVersion) {
+        fallbackTag = 'v' + pv.diskVersion + '-r' + (pv.revSeq || 1);
       }
 
-      const versionTag = consumeNextVersionTag(verTagInput.value, fallbackTag);
+      const versionTag = consumeNextVersionTag(verTagInput.value, fallbackTag, {
+        diskVersion: pv.diskVersion,
+        didBump,
+        revSeq: pv.revSeq || 1,
+      });
       const autoNote = '更新 ' + targets.map(t => t.file).slice(0, 3).join(', ') + (targets.length > 3 ? ' 等 ' + targets.length + ' 个文件' : '');
       const note = verNoteInput.value.trim() || pv.suggestedNote || autoNote;
       const commitMsg = `${versionTag}: ${note}`;
