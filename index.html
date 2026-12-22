@@ -198,11 +198,15 @@
         <input type="text" id="pack-search" class="grow" placeholder="搜索文件名（如 mvu、preset、AI_GUIDE）..." />
         <button type="button" class="sm" id="btn-pack-filter-excl">仅看默认不选 (0)</button>
       </div>
+      <div class="row" style="align-items:stretch;">
+        <textarea id="pack-pick-input" class="grow" style="min-height:48px;height:52px;font-size:12px;padding:7px 9px;" placeholder="粘贴 AI 点菜清单（每行一个路径，支持 Markdown 列表或反引号）..."></textarea>
+        <button type="button" class="sm primary" id="btn-pack-pick-apply" style="white-space:nowrap;">按清单勾选</button>
+      </div>
       <div class="btns">
         <button type="button" class="sm" id="btn-pack-all">全选</button>
         <button type="button" class="sm" id="btn-pack-none">全不选</button>
         <button type="button" class="sm" id="btn-pack-src">按默认勾选</button>
-        <button type="button" class="sm primary" id="btn-pack-index">仅选索引(AI_GUIDE+入口)</button>
+        <button type="button" class="sm primary" id="btn-pack-index">仅选索引(AI_GUIDE)</button>
         <button type="button" class="sm" id="btn-pack-invert">反选可见</button>
       </div>
       <div class="btns" style="padding-top:2px;border-top:1px dashed var(--bd);">
@@ -213,7 +217,11 @@
       <div id="pack-file-list" class="pack-list"></div>
       <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
         <input type="checkbox" id="cb-pack-guide" style="width:15px;height:15px;accent-color:var(--acc);" />
-        <span>打包顶部附带 AI 增量格式规范头（约束 FILE:/CREATE:/REWRITE: 输出）</span>
+        <span>打包顶部附带 AI 增量与点菜规范头（约束 FILE:/PREPEND:/CREATE:/REWRITE: 输出）</span>
+      </label>
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
+        <input type="checkbox" id="cb-pack-changelog-head" style="width:15px;height:15px;accent-color:var(--acc);" />
+        <span>打包 CHANGELOG.md 时仅保留前 15 行（节省 token）</span>
       </label>
       <div class="btns">
         <button type="button" class="primary" id="btn-pack-copy">一键复制打包内容</button>
@@ -276,6 +284,8 @@
   const detailModal = document.getElementById('detail-modal');
   const detailBody = document.getElementById('detail-body');
   const cbPackGuide = document.getElementById('cb-pack-guide');
+  const cbPackChangelogHead = document.getElementById('cb-pack-changelog-head');
+  const packPickInput = document.getElementById('pack-pick-input');
   const packModal = document.getElementById('pack-modal');
   const packFileList = document.getElementById('pack-file-list');
   const packStats = document.getElementById('pack-stats');
@@ -306,6 +316,7 @@
   verTagInput.value = lsGet('draft_verTag', '');
   verNoteInput.value = lsGet('draft_verNote', '');
   cbPackGuide.checked = lsGet('packGuide', '1') === '1';
+  cbPackChangelogHead.checked = lsGet('packChangelogHead', '1') === '1';
 
   cfgTokenInput.addEventListener('change', () => lsSet('token', cfgTokenInput.value.trim()));
   cfgRepoInput.addEventListener('change', () => lsSet('repo', cfgRepoInput.value.trim()));
@@ -314,6 +325,7 @@
   verTagInput.addEventListener('input', () => lsSet('draft_verTag', verTagInput.value));
   verNoteInput.addEventListener('input', () => lsSet('draft_verNote', verNoteInput.value));
   cbPackGuide.addEventListener('change', () => lsSet('packGuide', cbPackGuide.checked ? '1' : '0'));
+  cbPackChangelogHead.addEventListener('change', () => lsSet('packChangelogHead', cbPackChangelogHead.checked ? '1' : '0'));
 
   // ---------- 工具函数 ----------
   function esc(s) {
@@ -561,7 +573,19 @@
   }
   function bumpPatchSemver(ver) {
     const m = String(ver || '').trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)(.*)$/);
-    return m ? (m[1] + '.' + m[2] + '.' + (Number(m[3]) + 1)) : '';
+    if (!m) return '';
+    let major = Number(m[1]);
+    let minor = Number(m[2]);
+    let patch = Number(m[3]) + 1;
+    if (patch >= 10) {
+      patch = 0;
+      minor += 1;
+    }
+    if (minor >= 10) {
+      minor = 0;
+      major += 1;
+    }
+    return major + '.' + minor + '.' + patch;
   }
   function extractChangelogNote(beforeText, afterText) {
     const beforeSet = new Set(normalizeLF(beforeText || '').split('\n').map(l => l.trim()));
@@ -634,7 +658,7 @@
 
   // ---------- 补丁解析与三层模糊匹配 ----------
   function isPatchDirectiveLine(trimmedLine) {
-    return /^(?:FILE|CREATE|REWRITE|DELETE|修改文件|新建文件|覆盖文件|删除文件)\s*[:：]/i.test(trimmedLine);
+    return /^(?:FILE|CREATE|REWRITE|PREPEND|DELETE|修改文件|新建文件|覆盖文件|顶部追加|删除文件)\s*[:：]/i.test(trimmedLine);
   }
   function isNextNonEmptyMarker(lines, idx) {
     for (let k = idx + 1; k < lines.length; k++) {
@@ -759,6 +783,27 @@
         continue;
       }
 
+      const prependMatch = line.match(/^(?:PREPEND|顶部追加)\s*[:：]\s*(.+)$/i);
+      if (prependMatch) {
+        const filePath = stripSurroundingBackticks(prependMatch[1]);
+        i++;
+        while (i < lines.length && lines[i].trim() !== '<<<<<<< CONTENT') {
+          if (isPatchDirectiveLine(lines[i].trim())) break;
+          i++;
+        }
+        if (i >= lines.length || lines[i].trim() !== '<<<<<<< CONTENT') throw new Error('顶部追加 ' + filePath + ' 缺少 <<<<<<< CONTENT');
+        const contentStartLine = i + 1; i++;
+        const contentLines = [];
+        while (i < lines.length && lines[i].trim() !== '>>>>>>> END') {
+          if (isPatchDirectiveLine(lines[i].trim()) && isNextNonEmptyMarker(lines, i)) throw new Error(filePath + ' 第 ' + contentStartLine + ' 行缺少 >>>>>>> END');
+          contentLines.push(lines[i]); i++;
+        }
+        if (i >= lines.length) throw new Error(filePath + ' 缺少 >>>>>>> END');
+        ops.push({ action: 'prepend', file: filePath, content: contentLines.join('\n') });
+        i++;
+        continue;
+      }
+
       const delMatch = line.match(/^(?:DELETE|删除文件)\s*[:：]\s*(.+)$/i);
       if (delMatch) {
         ops.push({ action: 'delete', file: stripSurroundingBackticks(delMatch[1]) });
@@ -769,13 +814,14 @@
     }
 
     const finalOps = ops.length > 0 ? ops : parseUnifiedDiff(rawText);
-    if (finalOps.length === 0) throw new Error('未识别到有效的补丁块（支持 FILE:/CREATE:/REWRITE:/DELETE: 或 Unified Diff）');
+    if (finalOps.length === 0) throw new Error('未识别到有效的补丁块（支持 FILE:/PREPEND:/CREATE:/REWRITE:/DELETE: 或 Unified Diff）');
 
     const units = [];
     for (const op of finalOps) {
       const { rel } = resolveSafePath(op.file);
       if (op.action === 'modify') op.blocks.forEach(blk => units.push({ action: 'modify', file: rel, search: blk.search, replace: blk.replace }));
       else if (op.action === 'create') units.push({ action: 'create', isRewrite: Boolean(op.isRewrite), file: rel, content: op.content });
+      else if (op.action === 'prepend') units.push({ action: 'prepend', file: rel, content: op.content });
       else if (op.action === 'delete') units.push({ action: 'delete', file: rel });
     }
     return units;
@@ -897,6 +943,7 @@
     if (!u) return '';
     if (u.action === 'modify') return ['FILE: ' + u.file, '<<<<<<< SEARCH', String(u.search || ''), '=======', String(u.replace || ''), '>>>>>>> REPLACE'].join('\n');
     if (u.action === 'create') return [(u.isRewrite ? 'REWRITE: ' : 'CREATE: ') + u.file, '<<<<<<< CONTENT', String(u.content || ''), '>>>>>>> END'].join('\n');
+    if (u.action === 'prepend') return ['PREPEND: ' + u.file, '<<<<<<< CONTENT', String(u.content || ''), '>>>>>>> END'].join('\n');
     if (u.action === 'delete') return 'DELETE: ' + u.file;
     return '';
   }
@@ -981,6 +1028,29 @@
         st.lastTouchedIndex = seq;
         st.touchedBy.push({ index: seq, id: u.id, action: 'create', ok: true });
         unitResults.push({ id: u.id, index: seq, action: 'create', file: u.file, isNewCandidate: Boolean(u.isNewCandidate), ok: true, statusText: st.existedDisk ? '整文件覆写' : '新建文件', snippet: '' });
+        continue;
+      }
+
+      if (u.action === 'prepend') {
+        const rawInsert = normalizeLF(String(u.content || '')).replace(/\n+$/, '');
+        if (!st.existedNow) {
+          st.existedNow = true;
+          st.lfNow = rawInsert + '\n';
+        } else {
+          const mdTitleMatch = st.file.toLowerCase().endsWith('.md')
+            ? st.lfNow.match(/^(# [^\n]+\n+)/)
+            : null;
+          if (mdTitleMatch) {
+            const headLen = mdTitleMatch[1].length;
+            const sep = mdTitleMatch[1].endsWith('\n\n') ? '' : '\n';
+            st.lfNow = st.lfNow.slice(0, headLen) + sep + rawInsert + '\n\n' + st.lfNow.slice(headLen).replace(/^\n+/, '');
+          } else {
+            st.lfNow = rawInsert + '\n\n' + st.lfNow.replace(/^\n+/, '');
+          }
+        }
+        st.lastTouchedIndex = seq;
+        st.touchedBy.push({ index: seq, id: u.id, action: 'prepend', ok: true });
+        unitResults.push({ id: u.id, index: seq, action: 'prepend', file: u.file, isNewCandidate: Boolean(u.isNewCandidate), ok: true, statusText: '顶部追加', snippet: '' });
         continue;
       }
 
@@ -1751,7 +1821,54 @@
   document.getElementById('btn-pack-all').onclick = () => { packFilesState.forEach(f => f.checked = true); renderPackFiles(); };
   document.getElementById('btn-pack-none').onclick = () => { packFilesState.forEach(f => f.checked = false); renderPackFiles(); };
   document.getElementById('btn-pack-src').onclick = () => { packFilesState.forEach(f => f.checked = !f.defaultExcluded); renderPackFiles(); };
-  document.getElementById('btn-pack-index').onclick = () => { const idx = { 'AI_GUIDE.md': 1, 'index.js': 1, 'manifest.json': 1 }; packFilesState.forEach(f => f.checked = !!idx[f.file]); renderPackFiles(); };
+  function applyPackPickList(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) { showMsg(false, '请先粘贴 AI 返回的文件路径清单'); return; }
+    const byExact = new Map(packFilesState.map((f, idx) => [f.file.toLowerCase(), idx]));
+    const byBase = new Map();
+    packFilesState.forEach((f, idx) => {
+      const base = f.file.split('/').pop().toLowerCase();
+      if (!byBase.has(base)) byBase.set(base, []);
+      byBase.get(base).push(idx);
+    });
+
+    const matched = new Set();
+    const missing = [];
+    const pathTokenRe = /(?:^|[\s`'":,;，；、()[\]（【】）\-*•])((?:[A-Za-z0-9_@.-]+\/)*[A-Za-z0-9_@.-]+\.(?:js|mjs|cjs|ts|jsx|tsx|css|scss|html|json|md|txt|sh))(?=$|[\s`'":,;，；、()[\]（【】）])/gi;
+
+    normalizeLF(text).split('\n').forEach(line => {
+      const trimmed = line.trim();
+      if (!trimmed || /^```/.test(trimmed)) return;
+      let m;
+      pathTokenRe.lastIndex = 0;
+      while ((m = pathTokenRe.exec(line)) !== null) {
+        const rawPath = m[1].replace(/^\.\//, '').replace(/\\/g, '/').toLowerCase();
+        if (byExact.has(rawPath)) {
+          matched.add(byExact.get(rawPath));
+        } else {
+          const base = rawPath.split('/').pop();
+          const hits = byBase.get(base);
+          if (hits && hits.length === 1 && !rawPath.includes('/')) {
+            matched.add(hits[0]);
+          } else if (!missing.includes(m[1])) {
+            missing.push(m[1]);
+          }
+        }
+      }
+    });
+
+    if (matched.size === 0) {
+      showMsg(false, '未匹配到仓库中的任何文件' + (missing.length ? ('（未找到: ' + missing.slice(0, 5).join(', ') + '）') : ''));
+      return;
+    }
+    packFilesState.forEach((f, idx) => { f.checked = matched.has(idx); });
+    renderPackFiles();
+    if (missing.length > 0) showMsg(false, '已勾选 ' + matched.size + ' 个文件；以下路径未找到: ' + missing.join(', '));
+    else showMsg(true, '已按清单自动勾选 ' + matched.size + ' 个文件');
+  }
+
+  document.getElementById('btn-pack-pick-apply').onclick = () => applyPackPickList(packPickInput.value);
+  document.getElementById('btn-pack-index').onclick = () => { packFilesState.forEach(f => f.checked = (f.file === 'AI_GUIDE.md')); renderPackFiles(); };
   document.getElementById('btn-pack-invert').onclick = () => { getPackVisibleIndices().forEach(i => packFilesState[i].checked = !packFilesState[i].checked); renderPackFiles(); };
   document.getElementById('btn-pack-save-excl').onclick = () => {
     const unchecked = packFilesState.filter(f => !f.checked).map(f => f.file);
@@ -1767,12 +1884,14 @@
 
   const PACK_AI_GUIDE_HEADER = [
     '【AI 开发增量输出规范】',
-    '请严格按以下补丁格式输出修改，确保 SEARCH 块与当前代码逐字一致；修改较多时请智能分批输出以便逐批导入：',
+    '请严格按以下补丁格式输出修改，确保 SEARCH 块与当前代码逐字一致；默认合并在单个代码块内输出，仅当体量超出单条回复上限时按最少批次拆分：',
     '- 修改已有文件：FILE: 路径 + <<<<<<< SEARCH / ======= / >>>>>>> REPLACE',
+    '- 顶部追加（如 CHANGELOG.md）：PREPEND: 路径 + <<<<<<< CONTENT / >>>>>>> END',
     '- 新建文件：CREATE: 路径 + <<<<<<< CONTENT / >>>>>>> END',
     '- 覆盖文件：REWRITE: 路径 + <<<<<<< CONTENT / >>>>>>> END',
     '- 删除文件：DELETE: 路径',
-    '若未指定目标版本号且改动了扩展源码，请按 AI_GUIDE.md 规则自动递增最小版本号并同步 manifest.json、src/utils.js 与 CHANGELOG.md。',
+    '版本规范：若工具已开启提交时自动递增最小版本号，无需仅为改版本号而点菜或修改 manifest.json / src/utils.js；若改动了扩展源码且需记录日志，可直接用 PREPEND: CHANGELOG.md 在顶部追加变更说明。',
+    '点菜规范：若当前仅提供索引文件（如 AI_GUIDE.md），请将需要查看的文件路径按每行一个精确路径放在纯文本代码块内回复；读完后若仍缺文件请先停下来补点，严禁凭记忆盲写 SEARCH 块。',
     ''
   ].join('\n');
 
@@ -1781,7 +1900,16 @@
     if (!chosen.length) { showMsg(false, '请至少勾选一个文件'); return; }
     withBtnLoading(btn, '拉取打包中...', async () => {
       await ensureFilesLoaded(chosen);
-      const chunks = chosen.map(rel => '===== FILE: ' + rel + ' =====\n' + normalizeLF(ghState.fileCache.get(rel) || '') + '\n');
+      const chunks = chosen.map(rel => {
+        let body = normalizeLF(ghState.fileCache.get(rel) || '');
+        if (cbPackChangelogHead.checked && rel === 'CHANGELOG.md') {
+          const ls = body.split('\n');
+          if (ls.length > 15) {
+            body = ls.slice(0, 15).join('\n') + '\n\n...(其余 ' + (ls.length - 15) + ' 行历史记录已省略)';
+          }
+        }
+        return '===== FILE: ' + rel + ' =====\n' + body + '\n';
+      });
       let content = chunks.join('\n');
       if (cbPackGuide.checked) content = PACK_AI_GUIDE_HEADER + '\n' + content;
       cb({ fileCount: chosen.length, content, totalBytes: new Blob([content]).size });
