@@ -9,6 +9,7 @@
   :root { color-scheme: dark; --bg:#0d1017; --card:#161b26; --card2:#1c2230; --bd:#2b3347; --txt:#e2e8f0; --muted:#94a3b8; --acc:#6366f1; --ok:#10b981; --warn:#f59e0b; --err:#ef4444; }
   * { box-sizing: border-box; }
   body { margin:0; padding:12px; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif; background:var(--bg); color:var(--txt); font-size:14px; }
+  body.modal-open { overflow:hidden; overscroll-behavior:none; }
   .wrap { max-width:860px; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
   .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:9px; }
   .title { font-size:15.5px; font-weight:700; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
@@ -56,13 +57,15 @@
   .rec-id { font-family:ui-monospace,monospace; font-size:11.5px; color:var(--muted); }
   .rec-note { font-size:13.5px; font-weight:600; color:var(--txt); }
   .empty { text-align:center; color:var(--muted); padding:20px 10px; font-size:13px; }
-  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,0.72); display:none; align-items:center; justify-content:center; padding:12px; z-index:99; }
+  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,0.72); display:none; align-items:center; justify-content:center; padding:12px; z-index:99; overscroll-behavior:contain; }
   .modal-bg.show { display:flex; }
+  #confirm-modal { z-index:150; }
+  .confirm-msg { font-size:13.5px; line-height:1.55; color:var(--txt); white-space:pre-line; word-break:break-word; }
   .modal { width:100%; max-width:840px; max-height:92vh; background:var(--card); border:1px solid var(--bd); border-radius:14px; display:flex; flex-direction:column; overflow:hidden; }
   .modal-head { padding:11px 14px; background:var(--card2); border-bottom:1px solid var(--bd); display:flex; justify-content:space-between; align-items:center; gap:8px; }
-  .modal-body { padding:12px; overflow:auto; display:flex; flex-direction:column; gap:10px; }
+  .modal-body { padding:12px; overflow:auto; display:flex; flex-direction:column; gap:10px; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
   pre.code-view { margin:0; padding:10px; background:#090b10; border:1px solid var(--bd); border-radius:9px; font-family:ui-monospace,monospace; font-size:12px; line-height:1.45; overflow:auto; max-height:58vh; white-space:pre-wrap; word-break:break-all; color:#e2e8f0; }
-  .pack-list { max-height:46vh; overflow:auto; display:flex; flex-direction:column; gap:5px; }
+  .pack-list { max-height:46vh; overflow:auto; display:flex; flex-direction:column; gap:5px; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
   .pack-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:5px 8px; padding:7px 9px; border-radius:8px; background:var(--card2); border:1px solid var(--bd); font-size:12.5px; }
   .pack-row-label { display:flex; align-items:center; gap:8px; min-width:0; flex:1 1 230px; cursor:pointer; }
   .pack-row-label input { width:16px; height:16px; accent-color:var(--acc); flex-shrink:0; }
@@ -199,8 +202,11 @@
         <button type="button" class="sm" id="btn-pack-filter-excl">仅看默认不选 (0)</button>
       </div>
       <div class="row" style="align-items:stretch;">
-        <textarea id="pack-pick-input" class="grow" style="min-height:48px;height:52px;font-size:12px;padding:7px 9px;" placeholder="粘贴 AI 点菜清单（每行一个路径，支持 Markdown 列表或反引号）..."></textarea>
-        <button type="button" class="sm primary" id="btn-pack-pick-apply" style="white-space:nowrap;">按清单勾选</button>
+        <textarea id="pack-pick-input" class="grow" style="min-height:56px;height:60px;font-size:12px;padding:7px 9px;" placeholder="粘贴 AI 点菜清单（每行一个路径，支持 Markdown 列表或反引号）..."></textarea>
+        <div style="display:flex;flex-direction:column;gap:5px;justify-content:space-between;">
+          <button type="button" class="sm ok" id="btn-pack-pick-clip" style="white-space:nowrap;">剪贴板勾选</button>
+          <button type="button" class="sm primary" id="btn-pack-pick-apply" style="white-space:nowrap;">按清单勾选</button>
+        </div>
       </div>
       <div class="btns">
         <button type="button" class="sm" id="btn-pack-all">全选</button>
@@ -226,6 +232,22 @@
       <div class="btns">
         <button type="button" class="primary" id="btn-pack-copy">一键复制打包内容</button>
         <button type="button" class="ok" id="btn-pack-download">下载 codebase_pack.txt</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="confirm-modal" class="modal-bg">
+  <div class="modal" style="max-width:440px;">
+    <div class="modal-head">
+      <strong id="confirm-title">二次确认</strong>
+      <button type="button" class="sm" id="btn-confirm-close">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div id="confirm-message" class="confirm-msg"></div>
+      <div class="btns" style="justify-content:flex-end;">
+        <button type="button" id="btn-confirm-cancel">取消</button>
+        <button type="button" id="btn-confirm-ok" class="danger">确认</button>
       </div>
     </div>
   </div>
@@ -290,6 +312,12 @@
   const packFileList = document.getElementById('pack-file-list');
   const packStats = document.getElementById('pack-stats');
   const packSearchInput = document.getElementById('pack-search');
+  const confirmModal = document.getElementById('confirm-modal');
+  const confirmTitle = document.getElementById('confirm-title');
+  const confirmMessage = document.getElementById('confirm-message');
+  const btnConfirmOk = document.getElementById('btn-confirm-ok');
+  const btnConfirmCancel = document.getElementById('btn-confirm-cancel');
+  const btnConfirmClose = document.getElementById('btn-confirm-close');
 
   // ---------- 内存状态 ----------
   let ghState = {
@@ -390,6 +418,41 @@
     catch { showMsg(false, '复制失败，请手动长按选择复制'); }
     document.body.removeChild(tmp);
   }
+  function syncBodyScrollLock() {
+    const anyOpen = detailModal.classList.contains('show')
+      || packModal.classList.contains('show')
+      || confirmModal.classList.contains('show');
+    document.body.classList.toggle('modal-open', anyOpen);
+  }
+
+  let confirmResolver = null;
+  function closeConfirm(result) {
+    confirmModal.classList.remove('show');
+    syncBodyScrollLock();
+    if (confirmResolver) {
+      const resolve = confirmResolver;
+      confirmResolver = null;
+      resolve(Boolean(result));
+    }
+  }
+  function showConfirm(message, opts = {}) {
+    if (confirmResolver) closeConfirm(false);
+    confirmTitle.textContent = opts.title || '二次确认';
+    confirmMessage.textContent = String(message || '确定要执行此操作吗？');
+    btnConfirmOk.textContent = opts.okText || '确认';
+    btnConfirmOk.className = opts.okClass || 'danger';
+    confirmModal.classList.add('show');
+    syncBodyScrollLock();
+    return new Promise((resolve) => { confirmResolver = resolve; });
+  }
+  btnConfirmOk.onclick = () => closeConfirm(true);
+  btnConfirmCancel.onclick = () => closeConfirm(false);
+  btnConfirmClose.onclick = () => closeConfirm(false);
+  confirmModal.addEventListener('click', e => { if (e.target === confirmModal) closeConfirm(false); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && confirmModal.classList.contains('show')) closeConfirm(false);
+  });
+
   function withBtnLoading(btn, text, taskFn) {
     if (!btn) return Promise.resolve().then(taskFn);
     if (btn.classList.contains('is-loading')) return Promise.resolve();
@@ -1541,12 +1604,14 @@
     showMsg(true, '已保存项目配置：' + name);
   };
 
-  btnDelProfile.onclick = () => {
+  btnDelProfile.onclick = async () => {
     const pid = cfgProfileSelect.value;
     if (!pid) return;
     const list = loadProfiles();
     const target = list.find(p => p.id === pid);
-    if (!target || !confirm('确认删除配置「' + target.name + '」吗？')) return;
+    if (!target) return;
+    const ok = await showConfirm('确认删除配置「' + target.name + '」吗？\n（仅删除本地保存的连接配置，不会影响 GitHub 仓库）', { title: '删除项目配置确认', okText: '确认删除' });
+    if (!ok) return;
     const kept = list.filter(p => p.id !== pid);
     saveProfiles(kept);
     lsSet('active_profile_id', '');
@@ -1602,8 +1667,11 @@
       showMsg(true, '已完成重新校验');
     }).catch(e => showMsg(false, e.message));
   };
-  document.getElementById('btn-stg-clear').onclick = () => {
-    if (!confirm('确认清空当前所有待提交文件吗？')) return;
+  document.getElementById('btn-stg-clear').onclick = async () => {
+    const items = loadStagingItems();
+    if (!items.length) { showMsg(true, '队列已为空'); return; }
+    const ok = await showConfirm('确认清空当前队列中的全部待提交文件（共 ' + items.length + ' 块）吗？此操作不可撤销。', { title: '清空队列确认', okText: '确认清空' });
+    if (!ok) return;
     saveStagingItems([]);
     loadStaging();
     showMsg(true, '队列已清空');
@@ -1617,8 +1685,10 @@
     const txt = buildCombinedErrorReport('full');
     if (txt) copyText(txt, '已复制全部 ' + pendingErrors.length + ' 批完整报错');
   };
-  document.getElementById('btn-clear-ai-err').onclick = () => {
-    if (!pendingErrors.length || !confirm('确认清空当前全部暂存报错记录吗？')) return;
+  document.getElementById('btn-clear-ai-err').onclick = async () => {
+    if (!pendingErrors.length) return;
+    const ok = await showConfirm('确认清空当前全部暂存报错记录（共 ' + pendingErrors.length + ' 批）吗？', { title: '清空报错记录确认', okText: '确认清空' });
+    if (!ok) return;
     saveStagingErrors([]); renderStagingErrors([]); showMsg(true, '已清空全部报错记录');
   };
   importErrList.addEventListener('click', e => {
@@ -1629,8 +1699,12 @@
       const found = pendingErrors.find(x => x.id === eid);
       if (found) copyText(found.compactText || '', '已复制报错 #' + found.seq);
     } else if (act === 'del') {
-      const kept = loadStagingErrors().filter(x => x.id !== eid);
-      saveStagingErrors(kept); renderStagingErrors(kept); showMsg(true, '已移除该批报错');
+      const found = pendingErrors.find(x => x.id === eid);
+      showConfirm('确认移除报错 #' + (found ? found.seq : '') + ' 吗？', { title: '移除报错记录确认', okText: '确认移除' }).then(ok => {
+        if (!ok) return;
+        const kept = loadStagingErrors().filter(x => x.id !== eid);
+        saveStagingErrors(kept); renderStagingErrors(kept); showMsg(true, '已移除该批报错');
+      });
     }
   });
 
@@ -1690,22 +1764,26 @@
     const batchBtn = e.target.closest('button[data-bact]');
     if (batchBtn) {
       const bid = batchBtn.getAttribute('data-batch-id');
-      if (!confirm('确认移除该导入批次的所有待提交代码块吗？')) return;
-      const items = loadStagingItems();
-      const kept = items.filter(x => (x.batchId || x.batchLabel || 'legacy') !== bid);
-      saveStagingItems(kept); loadStaging();
-      showMsg(true, '已移除该批次（共 ' + (items.length - kept.length) + ' 块）');
+      showConfirm('确认移除该导入批次的所有待提交代码块吗？', { title: '移除批次确认', okText: '确认移除' }).then(ok => {
+        if (!ok) return;
+        const items = loadStagingItems();
+        const kept = items.filter(x => (x.batchId || x.batchLabel || 'legacy') !== bid);
+        saveStagingItems(kept); loadStaging();
+        showMsg(true, '已移除该批次（共 ' + (items.length - kept.length) + ' 块）');
+      });
       return;
     }
     const btn = e.target.closest('button[data-fact]');
     if (!btn) return;
     const fact = btn.getAttribute('data-fact'), file = btn.getAttribute('data-file'), batchId = btn.getAttribute('data-batch-id') || '';
     if (fact === 'del') {
-      if (!confirm('确认从队列移除 [' + file + '] 吗？')) return;
-      const items = loadStagingItems();
-      const kept = batchId ? items.filter(x => !(x.file === file && (x.batchId || x.batchLabel || 'legacy') === batchId)) : items.filter(x => x.file !== file);
-      saveStagingItems(kept); loadStaging();
-      showMsg(true, '已移除文件 ' + file);
+      showConfirm('确认从队列移除 [' + file + '] 吗？', { title: '移除文件确认', okText: '确认移除' }).then(ok => {
+        if (!ok) return;
+        const items = loadStagingItems();
+        const kept = batchId ? items.filter(x => !(x.file === file && (x.batchId || x.batchLabel || 'legacy') === batchId)) : items.filter(x => x.file !== file);
+        saveStagingItems(kept); loadStaging();
+        showMsg(true, '已移除文件 ' + file);
+      });
     }
   });
 
@@ -1723,6 +1801,7 @@
         ).join('');
         detailBody.innerHTML = '<div class="meta">' + esc(commit.commit?.message || '') + '</div>' + filesHtml;
         detailModal.classList.add('show');
+        syncBodyScrollLock();
       }).catch(err => showMsg(false, err.message));
     } else if (act === 'rollback') {
       if (!confirm('确认将 [' + ghState.branch + '] 分支时间线回退到提交 ' + sha.slice(0, 7) + ' 吗？')) return;
@@ -1745,8 +1824,8 @@
 
   document.getElementById('rec-search').addEventListener('input', renderCommits);
   document.getElementById('btn-rec-refresh').onclick = function() { withBtnLoading(this, '刷新中...', loadCommits).catch(e => showMsg(false, e.message)); };
-  document.getElementById('btn-detail-close').onclick = () => detailModal.classList.remove('show');
-  detailModal.addEventListener('click', e => { if (e.target === detailModal) detailModal.classList.remove('show'); });
+  document.getElementById('btn-detail-close').onclick = () => { detailModal.classList.remove('show'); syncBodyScrollLock(); };
+  detailModal.addEventListener('click', e => { if (e.target === detailModal) { detailModal.classList.remove('show'); syncBodyScrollLock(); } });
 
   // ---------- 打包代码发 AI ----------
   function formatKb(bytes) { return bytes < 1024 ? bytes + 'B' : (bytes / 1024).toFixed(1) + 'KB'; }
@@ -1778,7 +1857,7 @@
 
   document.getElementById('btn-open-pack').onclick = () => {
     if (!ghState.connected) { showMsg(false, '请先连接 GitHub 仓库'); return; }
-    packModal.classList.add('show'); packSearchInput.value = ''; packOnlyExcl = false;
+    packModal.classList.add('show'); syncBodyScrollLock(); packSearchInput.value = ''; packOnlyExcl = false;
     const meta = loadMeta();
     let exclArr = Array.isArray(meta.packExcluded) ? meta.packExcluded : null;
     const list = [];
@@ -1801,8 +1880,8 @@
 
   packSearchInput.addEventListener('input', renderPackFiles);
   document.getElementById('btn-pack-filter-excl').onclick = () => { packOnlyExcl = !packOnlyExcl; renderPackFiles(); };
-  document.getElementById('btn-pack-close').onclick = () => packModal.classList.remove('show');
-  packModal.addEventListener('click', e => { if (e.target === packModal) packModal.classList.remove('show'); });
+  document.getElementById('btn-pack-close').onclick = () => { packModal.classList.remove('show'); syncBodyScrollLock(); };
+  packModal.addEventListener('click', e => { if (e.target === packModal) { packModal.classList.remove('show'); syncBodyScrollLock(); } });
   packFileList.addEventListener('change', e => {
     const idx = Number(e.target.getAttribute('data-pidx'));
     if (!isNaN(idx) && packFilesState[idx]) { packFilesState[idx].checked = !!e.target.checked; renderPackFiles(); }
@@ -1868,6 +1947,17 @@
   }
 
   document.getElementById('btn-pack-pick-apply').onclick = () => applyPackPickList(packPickInput.value);
+  document.getElementById('btn-pack-pick-clip').onclick = function() {
+    withBtnLoading(this, '读取中...', async () => {
+      if (!navigator.clipboard || !navigator.clipboard.readText) {
+        throw new Error('当前浏览器不支持直接读取剪贴板，请手动粘贴到输入框');
+      }
+      const text = await navigator.clipboard.readText();
+      if (!text || !text.trim()) throw new Error('剪贴板为空');
+      packPickInput.value = text;
+      applyPackPickList(text);
+    }).catch(e => showMsg(false, e.message));
+  };
   document.getElementById('btn-pack-index').onclick = () => { packFilesState.forEach(f => f.checked = (f.file === 'AI_GUIDE.md')); renderPackFiles(); };
   document.getElementById('btn-pack-invert').onclick = () => { getPackVisibleIndices().forEach(i => packFilesState[i].checked = !packFilesState[i].checked); renderPackFiles(); };
   document.getElementById('btn-pack-save-excl').onclick = () => {
@@ -1876,7 +1966,9 @@
     const set = new Set(unchecked); packFilesState.forEach(f => f.defaultExcluded = set.has(f.file));
     renderPackFiles(); showMsg(true, '已将未选中的 ' + unchecked.length + ' 个文件设为默认不勾选');
   };
-  document.getElementById('btn-pack-reset-excl').onclick = () => {
+  document.getElementById('btn-pack-reset-excl').onclick = async () => {
+    const ok = await showConfirm('确认重置打包的「默认不选」规则吗？清空后所有文本文件都将取消默认排除。', { title: '重置默认规则确认', okText: '确认重置' });
+    if (!ok) return;
     const meta = loadMeta(); meta.packExcluded = []; saveMeta(meta);
     packOnlyExcl = false; packFilesState.forEach(f => { f.defaultExcluded = false; f.checked = false; });
     renderPackFiles(); showMsg(true, '已重置默认规则');
