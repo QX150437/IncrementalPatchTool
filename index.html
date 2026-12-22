@@ -1571,13 +1571,21 @@
     lsSet('repo', cfgRepoInput.value.trim());
     lsSet('branch', cfgBranchInput.value.trim());
     lsSet('active_profile_id', found.id);
-    connectRepo()
-      .then(() => loadCommits())
-      .then(() => showMsg(true, '已切换至项目：' + found.name))
+    const btnConnect = document.getElementById('btn-connect');
+    connStatus.textContent = '正在切换并连接：' + found.name + ' ...';
+    cfgProfileSelect.disabled = true;
+    withBtnLoading(btnConnect, '连接中...', async () => {
+      await connectRepo();
+      await loadCommits();
+      showMsg(true, '已切换至项目：' + found.name);
+    })
       .catch(e => {
         connStatus.textContent = '切换连接失败: ' + e.message;
         loadStaging();
         showMsg(false, '切换连接失败: ' + e.message);
+      })
+      .finally(() => {
+        cfgProfileSelect.disabled = false;
       });
   });
 
