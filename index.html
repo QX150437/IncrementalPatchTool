@@ -795,46 +795,134 @@
     return ops;
   }
 
-  function parsePatchToUnits(rawText) {
+  function getLinesContextSnippet(lines, lineIdx, radius = 2) {
+    const start = Math.max(0, lineIdx - radius);
+    const end = Math.min(lines.length, lineIdx + radius + 1);
+    const out = [];
+    for (let k = start; k < end; k++) {
+      out.push((k + 1) + ': ' + String(lines[k] || '').slice(0, 120));
+    }
+    return out.join('\n');
+  }
+
+  function parsePatchToUnitsDetailed(rawText) {
     const lines = normalizeLF(rawText).split('\n');
     const ops = [];
+    const parseErrors = [];
+    const autoFixes = [];
+    const brokenFiles = new Set();
     let i = 0;
+
+    const pushParseErr = (filePath, lineNum, reason, ctxIdx, markBroken = true) => {
+      let safeFile = filePath || '(未知文件)';
+      try { safeFile = resolveSafePath(filePath).rel; } catch {}
+      if (markBroken && safeFile !== '(未知文件)') brokenFiles.add(safeFile);
+      parseErrors.push({
+        file: safeFile,
+        line: lineNum,
+        reason,
+        snippet: getLinesContextSnippet(lines, Math.max(0, ctxIdx), 2),
+      });
+    };
+
     while (i < lines.length) {
       const line = lines[i].trim();
       const fileMatch = line.match(/^(?:FILE|修改文件)\s*[:：]\s*(.+)$/i);
       if (fileMatch) {
         const filePath = stripSurroundingBackticks(fileMatch[1]);
+        const fileStartLine = i + 1;
         const blocks = [];
+        let fileHasErr = false;
         i++;
         while (i < lines.length) {
           const cur = lines[i].trim();
-          if (isPatchDirectiveLine(cur)) break;
-          if (cur === '>>>>>>> REPLACE' || cur === '=======') throw new Error('文件 ' + filePath + ' 第 ' + (i + 1) + ' 行存在未配对标记: ' + cur);
+          if (isPatchDirectiveLine(cur) && (cur.match(/^(?:FILE|CREATE|REWRITE|PREPEND|DELETE|修改文件|新建文件|覆盖文件|顶部追加|删除文件)\s*[:：]/i))) {
+            break;
+          }
+          if (cur === '>>>>>>> REPLACE' || cur === '>>>>>>> END' || cur === '=======') {
+            fileHasErr = true;
+            pushParseErr(filePath, i + 1, '存在未配对标记: ' + cur + '（已跳过该标记继续解析其他文件）', i, true);
+            i++;
+            continue;
+          }
           if (cur === '<<<<<<< SEARCH') {
-            const searchStartLine = i + 1; i++;
+            const searchStartIdx = i;
+            const searchStartLine = i + 1;
+            i++;
             const searchLines = [];
-            while (i < lines.length && lines[i].trim() !== '=======') {
+            let searchClosed = false;
+            let breakEarlyToOuter = false;
+            while (i < lines.length) {
               const innerTrim = lines[i].trim();
-              if (innerTrim === '<<<<<<< SEARCH' || innerTrim === '>>>>>>> REPLACE') throw new Error('文件 ' + filePath + ' 第 ' + searchStartLine + ' 行 SEARCH 块未闭合');
-              if (isPatchDirectiveLine(innerTrim) && isNextNonEmptyMarker(lines, i)) throw new Error('文件 ' + filePath + ' 第 ' + searchStartLine + ' 行 SEARCH 块未闭合');
-              searchLines.push(lines[i]); i++;
+              if (innerTrim === '=======') { searchClosed = true; break; }
+              if (innerTrim === '<<<<<<< SEARCH' || innerTrim === '<<<<<<< CONTENT' || innerTrim === '>>>>>>> REPLACE' || innerTrim === '>>>>>>> END') {
+                fileHasErr = true;
+                pushParseErr(filePath, searchStartLine, 'SEARCH 块未闭合（遇到意外标记 ' + innerTrim + '）', i, true);
+                if (innerTrim === '>>>>>>> REPLACE' || innerTrim === '>>>>>>> END') i++;
+                breakEarlyToOuter = true;
+                break;
+              }
+              if (isPatchDirectiveLine(innerTrim) && isNextNonEmptyMarker(lines, i)) {
+                fileHasErr = true;
+                pushParseErr(filePath, searchStartLine, 'SEARCH 块缺少 =======（已在下个文件指令前恢复解析）', searchStartIdx, true);
+                breakEarlyToOuter = true;
+                break;
+              }
+              searchLines.push(lines[i]);
+              i++;
             }
-            if (i >= lines.length) throw new Error('文件 ' + filePath + ' 第 ' + searchStartLine + ' 行 SEARCH 块缺少 =======');
-            const sepLine = i + 1; i++;
+            if (breakEarlyToOuter) continue;
+            if (!searchClosed) {
+              fileHasErr = true;
+              pushParseErr(filePath, searchStartLine, 'SEARCH 块缺少 =======', searchStartIdx, true);
+              break;
+            }
+            const sepIdx = i;
+            const sepLine = i + 1;
+            i++;
             const replaceLines = [];
-            while (i < lines.length && lines[i].trim() !== '>>>>>>> REPLACE') {
+            let replaceClosed = false;
+            let replaceRecovered = false;
+            while (i < lines.length) {
               const innerTrim = lines[i].trim();
-              if (innerTrim === '<<<<<<< SEARCH' || innerTrim === '<<<<<<< CONTENT') throw new Error('文件 ' + filePath + ' 第 ' + sepLine + ' 行 REPLACE 块缺少 >>>>>>> REPLACE');
-              if (isPatchDirectiveLine(innerTrim) && isNextNonEmptyMarker(lines, i)) throw new Error('文件 ' + filePath + ' 第 ' + sepLine + ' 行 REPLACE 块缺少 >>>>>>> REPLACE');
-              replaceLines.push(lines[i]); i++;
+              if (innerTrim === '>>>>>>> REPLACE') { replaceClosed = true; break; }
+              if (innerTrim === '>>>>>>> END') {
+                replaceClosed = true;
+                autoFixes.push(filePath + ' 第 ' + (i + 1) + ' 行：已将 >>>>>>> END 自动识别为 >>>>>>> REPLACE');
+                break;
+              }
+              if (innerTrim === '<<<<<<< SEARCH' || innerTrim === '<<<<<<< CONTENT') {
+                fileHasErr = true;
+                pushParseErr(filePath, sepLine, 'REPLACE 块缺少 >>>>>>> REPLACE（已在下个块前恢复解析）', i, true);
+                replaceRecovered = true;
+                break;
+              }
+              if (isPatchDirectiveLine(innerTrim) && isNextNonEmptyMarker(lines, i)) {
+                fileHasErr = true;
+                pushParseErr(filePath, sepLine, 'REPLACE 块缺少 >>>>>>> REPLACE（已在下个文件指令前恢复解析）', sepIdx, true);
+                replaceRecovered = true;
+                break;
+              }
+              replaceLines.push(lines[i]);
+              i++;
             }
-            if (i >= lines.length) throw new Error('文件 ' + filePath + ' 第 ' + sepLine + ' 行 REPLACE 块缺少 >>>>>>> REPLACE');
+            if (replaceRecovered) continue;
+            if (!replaceClosed) {
+              fileHasErr = true;
+              pushParseErr(filePath, sepLine, 'REPLACE 块缺少 >>>>>>> REPLACE', sepIdx, true);
+              break;
+            }
             blocks.push({ search: searchLines.join('\n'), replace: replaceLines.join('\n') });
+            i++;
+            continue;
           }
           i++;
         }
-        if (blocks.length === 0) throw new Error('文件 ' + filePath + ' 下未找到有效的 <<<<<<< SEARCH 块');
-        ops.push({ action: 'modify', file: filePath, blocks });
+        if (blocks.length === 0 && !fileHasErr) {
+          pushParseErr(filePath, fileStartLine, '文件下未找到有效的 <<<<<<< SEARCH 块', fileStartLine - 1, true);
+        } else if (blocks.length > 0 && !fileHasErr) {
+          ops.push({ action: 'modify', file: filePath, blocks });
+        }
         continue;
       }
 
@@ -842,19 +930,43 @@
       if (createMatch) {
         const filePath = stripSurroundingBackticks(createMatch[1]);
         const isRewrite = /^(?:REWRITE|覆盖文件)/i.test(line);
+        const startIdx = i;
         i++;
         while (i < lines.length && lines[i].trim() !== '<<<<<<< CONTENT') {
           if (isPatchDirectiveLine(lines[i].trim())) break;
           i++;
         }
-        if (i >= lines.length || lines[i].trim() !== '<<<<<<< CONTENT') throw new Error((isRewrite ? '覆盖文件 ' : '新建文件 ') + filePath + ' 缺少 <<<<<<< CONTENT');
-        const contentStartLine = i + 1; i++;
-        const contentLines = [];
-        while (i < lines.length && lines[i].trim() !== '>>>>>>> END') {
-          if (isPatchDirectiveLine(lines[i].trim()) && isNextNonEmptyMarker(lines, i)) throw new Error(filePath + ' 第 ' + contentStartLine + ' 行缺少 >>>>>>> END');
-          contentLines.push(lines[i]); i++;
+        if (i >= lines.length || lines[i].trim() !== '<<<<<<< CONTENT') {
+          pushParseErr(filePath, startIdx + 1, (isRewrite ? '覆盖文件 ' : '新建文件 ') + '缺少 <<<<<<< CONTENT', startIdx, true);
+          continue;
         }
-        if (i >= lines.length) throw new Error(filePath + ' 缺少 >>>>>>> END');
+        const contentStartIdx = i;
+        const contentStartLine = i + 1;
+        i++;
+        const contentLines = [];
+        let closed = false;
+        let recovered = false;
+        while (i < lines.length) {
+          const innerTrim = lines[i].trim();
+          if (innerTrim === '>>>>>>> END') { closed = true; break; }
+          if (innerTrim === '>>>>>>> REPLACE') {
+            closed = true;
+            autoFixes.push(filePath + ' 第 ' + (i + 1) + ' 行：已将 >>>>>>> REPLACE 自动识别为 >>>>>>> END');
+            break;
+          }
+          if (isPatchDirectiveLine(innerTrim) && isNextNonEmptyMarker(lines, i)) {
+            pushParseErr(filePath, contentStartLine, '缺少 >>>>>>> END（已在下个文件指令前恢复解析）', contentStartIdx, true);
+            recovered = true;
+            break;
+          }
+          contentLines.push(lines[i]);
+          i++;
+        }
+        if (recovered) continue;
+        if (!closed) {
+          pushParseErr(filePath, contentStartLine, '缺少 >>>>>>> END', contentStartIdx, true);
+          break;
+        }
         ops.push({ action: 'create', isRewrite, file: filePath, content: contentLines.join('\n') });
         i++;
         continue;
@@ -863,19 +975,43 @@
       const prependMatch = line.match(/^(?:PREPEND|顶部追加)\s*[:：]\s*(.+)$/i);
       if (prependMatch) {
         const filePath = stripSurroundingBackticks(prependMatch[1]);
+        const startIdx = i;
         i++;
         while (i < lines.length && lines[i].trim() !== '<<<<<<< CONTENT') {
           if (isPatchDirectiveLine(lines[i].trim())) break;
           i++;
         }
-        if (i >= lines.length || lines[i].trim() !== '<<<<<<< CONTENT') throw new Error('顶部追加 ' + filePath + ' 缺少 <<<<<<< CONTENT');
-        const contentStartLine = i + 1; i++;
-        const contentLines = [];
-        while (i < lines.length && lines[i].trim() !== '>>>>>>> END') {
-          if (isPatchDirectiveLine(lines[i].trim()) && isNextNonEmptyMarker(lines, i)) throw new Error(filePath + ' 第 ' + contentStartLine + ' 行缺少 >>>>>>> END');
-          contentLines.push(lines[i]); i++;
+        if (i >= lines.length || lines[i].trim() !== '<<<<<<< CONTENT') {
+          pushParseErr(filePath, startIdx + 1, '顶部追加缺少 <<<<<<< CONTENT', startIdx, true);
+          continue;
         }
-        if (i >= lines.length) throw new Error(filePath + ' 缺少 >>>>>>> END');
+        const contentStartIdx = i;
+        const contentStartLine = i + 1;
+        i++;
+        const contentLines = [];
+        let closed = false;
+        let recovered = false;
+        while (i < lines.length) {
+          const innerTrim = lines[i].trim();
+          if (innerTrim === '>>>>>>> END') { closed = true; break; }
+          if (innerTrim === '>>>>>>> REPLACE') {
+            closed = true;
+            autoFixes.push(filePath + ' 第 ' + (i + 1) + ' 行：已将 >>>>>>> REPLACE 自动识别为 >>>>>>> END');
+            break;
+          }
+          if (isPatchDirectiveLine(innerTrim) && isNextNonEmptyMarker(lines, i)) {
+            pushParseErr(filePath, contentStartLine, '缺少 >>>>>>> END（已在下个文件指令前恢复解析）', contentStartIdx, true);
+            recovered = true;
+            break;
+          }
+          contentLines.push(lines[i]);
+          i++;
+        }
+        if (recovered) continue;
+        if (!closed) {
+          pushParseErr(filePath, contentStartLine, '缺少 >>>>>>> END', contentStartIdx, true);
+          break;
+        }
         ops.push({ action: 'prepend', file: filePath, content: contentLines.join('\n') });
         i++;
         continue;
@@ -890,18 +1026,34 @@
       i++;
     }
 
-    const finalOps = ops.length > 0 ? ops : parseUnifiedDiff(rawText);
-    if (finalOps.length === 0) throw new Error('未识别到有效的补丁块（支持 FILE:/PREPEND:/CREATE:/REWRITE:/DELETE: 或 Unified Diff）');
+    const finalOps = (ops.length > 0 || parseErrors.length > 0) ? ops : parseUnifiedDiff(rawText);
+    if (finalOps.length === 0 && parseErrors.length === 0) {
+      throw new Error('未识别到有效的补丁块（支持 FILE:/PREPEND:/CREATE:/REWRITE:/DELETE: 或 Unified Diff）');
+    }
 
     const units = [];
     for (const op of finalOps) {
-      const { rel } = resolveSafePath(op.file);
+      let rel = '';
+      try { rel = resolveSafePath(op.file).rel; } catch (e) {
+        pushParseErr(op.file, 0, e.message || '非法路径', 0, true);
+        continue;
+      }
+      if (brokenFiles.has(rel)) continue;
       if (op.action === 'modify') op.blocks.forEach(blk => units.push({ action: 'modify', file: rel, search: blk.search, replace: blk.replace }));
       else if (op.action === 'create') units.push({ action: 'create', isRewrite: Boolean(op.isRewrite), file: rel, content: op.content });
       else if (op.action === 'prepend') units.push({ action: 'prepend', file: rel, content: op.content });
       else if (op.action === 'delete') units.push({ action: 'delete', file: rel });
     }
-    return units;
+    return { units, parseErrors, autoFixes, brokenFiles };
+  }
+
+  function parsePatchToUnits(rawText) {
+    const res = parsePatchToUnitsDetailed(rawText);
+    if (res.units.length === 0 && res.parseErrors.length > 0) {
+      const first = res.parseErrors[0];
+      throw new Error('文件 ' + first.file + (first.line ? (' 第 ' + first.line + ' 行') : '') + ' ' + first.reason);
+    }
+    return res.units;
   }
 
   function adjustReplacementIndent(replaceText, indentDelta) {
@@ -1345,15 +1497,34 @@
     const text = String(rawText || '').trim();
     if (!text) throw new Error('补丁内容为空');
 
-    let parsed;
+    let parseResult;
     try {
-      parsed = parsePatchToUnits(text);
+      parseResult = parsePatchToUnitsDetailed(text);
     } catch (parseErr) {
       const msg = '补丁格式解析失败（本次未加入队列）：' + parseErr.message;
       const bodyText = msg + '\n请修复补丁指令标记（FILE: / CREATE: / REWRITE: / DELETE: 及 <<<<<<< / ======= / >>>>>>> 配对）后重新输出本批补丁。';
       const errors = appendStagingErrorEntry({ addedCount: 0, failedCount: 1, compactBody: bodyText, fullBody: bodyText, compactText: bodyText, fullText: bodyText });
       renderStagingErrors(errors);
       showMsg(false, msg);
+      return;
+    }
+
+    const { units: parsed, parseErrors, autoFixes, brokenFiles } = parseResult;
+    const autoFixTip = autoFixes.length > 0 ? ('（已自动容错修复 ' + autoFixes.length + ' 处闭合标记）') : '';
+
+    if (parsed.length === 0 && parseErrors.length > 0) {
+      const pBlocks = parseErrors.map((pe, idx) => [
+        '=== 格式错误 #' + (idx + 1) + ' ===',
+        '文件: ' + pe.file + (pe.line ? (' (第 ' + pe.line + ' 行)') : ''),
+        '原因: ' + pe.reason,
+        pe.snippet ? ('附近内容:\n' + pe.snippet) : '',
+      ].filter(Boolean).join('\n'));
+      const compactBody = pBlocks.join('\n\n');
+      const header = '以下 ' + parseErrors.length + ' 处补丁格式解析失败（0 个入队）。\n请仅修复这些文件的补丁标记（FILE:/CREATE:/REWRITE:/DELETE: 及 <<<<<<< / ======= / >>>>>>> 配对）后重新输出：';
+      const fullText = header + '\n\n' + compactBody;
+      const errors = appendStagingErrorEntry({ addedCount: 0, failedCount: parseErrors.length, compactBody, fullBody: compactBody, compactText: fullText, fullText });
+      renderStagingErrors(errors);
+      showMsg(false, '本次 ' + parseErrors.length + ' 处格式解析失败，已存入待修复列表');
       return;
     }
 
@@ -1364,7 +1535,7 @@
     const candidateNew = parsed.map((u, idx) => ({ ...u, id: generateId('u'), origSeq: idx + 1, isNewCandidate: true }));
     const firstSim = simulateUnits(existing.concat(candidateNew));
 
-    if (firstSim.errorCount === 0) {
+    if (firstSim.errorCount === 0 && parseErrors.length === 0) {
       const batchInfo = consumeNextBatchInfo();
       const newItems = candidateNew.map(u => ({
         action: u.action, isRewrite: Boolean(u.isRewrite), file: u.file,
@@ -1378,7 +1549,7 @@
       renderStaging(sim);
       ta.value = ''; lsSet('draft_patch', '');
       const errTip = pendingErrors.length > 0 ? ('（另有 ' + pendingErrors.length + ' 批历史报错待处理）') : '';
-      showMsg(true, '导入成功！新增 ' + newItems.length + ' 块，队列共 ' + sim.fileCount + ' 个文件' + errTip);
+      showMsg(true, '导入成功！新增 ' + newItems.length + ' 块，队列共 ' + sim.fileCount + ' 个文件' + autoFixTip + errTip);
       return;
     }
 
@@ -1432,29 +1603,43 @@
     const directFailed = failedCandidates.filter(u => !failureInfoById.get(u.id).collateral);
     const collateralFailed = failedCandidates.filter(u => failureInfoById.get(u.id).collateral);
 
+    const totalFailedCount = failedCandidates.length + parseErrors.length;
     const reportHeader = finalPassed.length > 0
-      ? ['以下 ' + failedCandidates.length + ' 个代码块未入队（其余 ' + finalPassed.length + ' 个已成功导入队列，请勿重复输出）。', '请仅针对下列失败块修正后重新输出标准补丁（FILE: / CREATE: / REWRITE: / DELETE:）：']
-      : ['以下 ' + failedCandidates.length + ' 个代码块未通过校验（0 个入队）。', '请根据报错与远端参考修正后重新输出标准补丁（FILE: / CREATE: / REWRITE: / DELETE:）：'];
+      ? ['以下 ' + totalFailedCount + ' 个代码块/格式错误未入队（其余 ' + finalPassed.length + ' 个已成功导入队列，请勿重复输出）。', '请仅针对下列失败文件或块修正后重新输出标准补丁（FILE: / CREATE: / REWRITE: / DELETE:）：']
+      : ['以下 ' + totalFailedCount + ' 个代码块/格式错误未通过校验（0 个入队）。', '请根据报错与远端参考修正后重新输出标准补丁（FILE: / CREATE: / REWRITE: / DELETE:）：'];
 
-    const compactBlocks = directFailed.map((u, idx) => '\n' + formatUnitCompactError(u, failureInfoById.get(u.id).reason, failureInfoById.get(u.id).hint, idx));
+    const parseErrorBlocks = parseErrors.map((pe, idx) => '\n' + [
+      '=== 格式错误 #' + (idx + 1) + ' ===',
+      '文件: ' + pe.file + (pe.line ? (' (第 ' + pe.line + ' 行)') : '') + (brokenFiles.has(pe.file) ? ' [该文件已整体暂缓入队]' : ''),
+      '原因: ' + pe.reason,
+      pe.snippet ? ('附近内容:\n' + pe.snippet) : '',
+    ].filter(Boolean).join('\n'));
+
+    const compactBlocks = [
+      ...parseErrorBlocks,
+      ...directFailed.map((u, idx) => '\n' + formatUnitCompactError(u, failureInfoById.get(u.id).reason, failureInfoById.get(u.id).hint, idx)),
+    ];
     if (collateralFailed.length > 0) compactBlocks.push('\n另 ' + collateralFailed.length + ' 个同文件块连带未入队（原第 ' + collateralFailed.map(u => u.origSeq).join('、') + ' 块），修复上述问题后请一并重发这几块。');
 
     const compactBody = compactBlocks.join('\n').trim();
     const aiErrorReport = reportHeader.concat(compactBlocks).join('\n');
-    const fullBlocks = failedCandidates.map((u, idx) => {
-      const info = failureInfoById.get(u.id);
-      return ['', '=== 失败块 #' + (idx + 1) + '（原第 ' + u.origSeq + ' 块）===', '目标文件: ' + u.file + ' (' + u.action + ')', '报错原因: ' + info.reason, ...(info.hint ? [info.hint] : []), ...(info.collateral ? [] : ['原失败代码:\n' + formatUnitAsPatchCode(u)])].join('\n');
-    });
+    const fullBlocks = [
+      ...parseErrorBlocks,
+      ...failedCandidates.map((u, idx) => {
+        const info = failureInfoById.get(u.id);
+        return ['', '=== 失败块 #' + (idx + 1) + '（原第 ' + u.origSeq + ' 块）===', '目标文件: ' + u.file + ' (' + u.action + ')', '报错原因: ' + info.reason, ...(info.hint ? [info.hint] : []), ...(info.collateral ? [] : ['原失败代码:\n' + formatUnitAsPatchCode(u)])].join('\n');
+      }),
+    ];
     const fullBody = fullBlocks.join('\n').trim();
     const aiFullErrorReport = reportHeader.concat(fullBlocks).join('\n');
 
-    const errors = appendStagingErrorEntry({ addedCount: finalPassed.length, failedCount: failedCandidates.length, compactBody, fullBody, compactText: aiErrorReport, fullText: aiFullErrorReport });
+    const errors = appendStagingErrorEntry({ addedCount: finalPassed.length, failedCount: totalFailedCount, compactBody, fullBody, compactText: aiErrorReport, fullText: aiFullErrorReport });
     renderStagingErrors(errors);
     renderStaging(finalSim);
     ta.value = ''; lsSet('draft_patch', '');
 
-    if (finalPassed.length > 0) showMsg(false, '已入队 ' + finalPassed.length + ' 块；另有 ' + failedCandidates.length + ' 块失败已存入待修复列表');
-    else showMsg(false, '本次 ' + failedCandidates.length + ' 个代码块均未通过校验，报错已存至待修复列表');
+    if (finalPassed.length > 0) showMsg(false, '已入队 ' + finalPassed.length + ' 块' + autoFixTip + '；另有 ' + totalFailedCount + ' 处失败已存入待修复列表');
+    else showMsg(false, '本次 ' + totalFailedCount + ' 处未通过校验，报错已存至待修复列表');
   }
 
   // ---------- GitHub 原子提交引擎 ----------
